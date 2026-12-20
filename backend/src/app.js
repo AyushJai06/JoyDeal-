@@ -14,11 +14,18 @@ const paymentRoutes = require('./routes/paymentRoutes');
 
 const app = express();
 
-// CORS configured from environment variable
-const allowedOrigins = env.frontendUrl
-  .split(',')
-  .map((origin) => origin.trim())
-  .filter(Boolean);
+// CORS configured from environment variable + Vercel deployment hostnames
+const allowedOrigins = [
+  ...env.frontendUrl
+    .split(',')
+    .map((origin) => origin.trim())
+    .filter(Boolean),
+  ...(process.env.VERCEL_URL ? [`https://${process.env.VERCEL_URL}`] : []),
+  ...(process.env.VERCEL_BRANCH_URL ? [`https://${process.env.VERCEL_BRANCH_URL}`] : []),
+  ...(process.env.VERCEL_PROJECT_PRODUCTION_URL
+    ? [`https://${process.env.VERCEL_PROJECT_PRODUCTION_URL}`]
+    : []),
+];
 
 app.use(
   cors({

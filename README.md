@@ -106,9 +106,9 @@ npm.cmd run dev
 | `/api/payments` | Placeholder (`501`) | Protected scaffold |
 | `/api/admin/orders\|customers\|inventory` | Placeholder (`501`) | Admin-protected scaffold |
 
-## Neon + Vercel Deployment
+## Neon + Vercel Deployment (Vercel Services)
 
-1. **Neon Postgres (via Vercel Marketplace):** Connect your Neon integration to the `joydeal-api` Vercel project (sets `DATABASE_URL`), then pull env vars locally or paste `DATABASE_URL` into `backend/.env` and run `npm.cmd run prisma:migrate -- --name init` + `npm.cmd run seed`.
-2. **Backend (`joydeal-api`):** Vercel Root Directory = `backend`, Framework = `Express`, uses [backend/api/index.js](backend/api/index.js) + [backend/vercel.json](backend/vercel.json). Set `DATABASE_URL`, `JWT_SECRET`, `NODE_ENV=production`, and `FRONTEND_URL` (your deployed frontend domain) in Vercel Environment Variables.
-3. **Frontend (`joydeal-web`):** Vercel Root Directory = `frontend`, Framework = `Vite`, uses [frontend/vercel.json](frontend/vercel.json) for SPA routing. Set `VITE_API_URL=https://<your-joydeal-api-domain>/api`.
+1. **Root Config (`vercel.json`):** Configured for **Vercel Services** (`frontend` Vite app at `/`, `backend` Express API at `/api`) using [`vercel.json`](./vercel.json) at repo root.
+2. **Import into Vercel:** Import `AyushJai06/JoyDeal-` with Root Directory `./` and Application Preset `Services`. Set `VITE_API_URL=/api`, `JWT_SECRET`, `NODE_ENV=production`, and `FRONTEND_URL` in Environment Variables.
+3. **Neon Postgres:** Connect your Neon integration via **Project → Storage → Connect Neon** (injects `DATABASE_URL`), then run `npm.cmd run prisma:migrate -- --name init` + `npm.cmd run seed` from `backend/` after putting `DATABASE_URL` in `backend/.env`.
 
