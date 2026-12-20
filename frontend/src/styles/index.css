@@ -1,0 +1,45 @@
+@tailwind base;
+@tailwind components;
+@tailwind utilities;
+
+@layer base {
+  html {
+    scroll-behavior: smooth;
+    font-family: 'Plus Jakarta Sans', system-ui, -apple-system, sans-serif;
+    background-color: #faf8f4;
+    color: #141414;
+  }
+
+  h1,
+  h2,
+  h3,
+  .font-serif {
+    font-family: 'Cormorant Garamond', Georgia, serif;
+  }
+}
+
+@layer components {
+  .btn-primary {
+    @apply inline-flex items-center justify-center gap-2 bg-charcoal text-white px-6 py-3 text-xs font-semibold uppercase tracking-[0.14em] transition-colors hover:bg-graphite disabled:opacity-50 disabled:cursor-not-allowed;
+  }
+
+  .btn-gold {
+    @apply inline-flex items-center justify-center gap-2 bg-gold text-white px-6 py-3 text-xs font-semibold uppercase tracking-[0.14em] transition-colors hover:bg-gold-dark disabled:opacity-50 disabled:cursor-not-allowed;
+  }
+
+  .btn-outline {
+    @apply inline-flex items-center justify-center gap-2 border border-charcoal text-charcoal bg-transparent px-6 py-3 text-xs font-semibold uppercase tracking-[0.14em] transition-colors hover:bg-charcoal hover:text-white disabled:opacity-50 disabled:cursor-not-allowed;
+  }
+
+  .input-field {
+    @apply w-full border border-sand bg-surface px-3.5 py-2.5 text-sm text-charcoal placeholder:text-muted/70 focus:border-charcoal focus:outline-none transition-colors;
+  }
+
+  .field-label {
+    @apply block text-xs font-semibold uppercase tracking-wider text-muted mb-1.5;
+  }
+}
+
+.tabular-nums {
+  font-variant-numeric: tabular-nums;
+}
