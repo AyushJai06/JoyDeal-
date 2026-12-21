@@ -10,11 +10,18 @@ const api = axios.create({
   timeout: 15000,
 });
 
-// Attach JWT bearer token if present
+// Attach JWT bearer token if present and let FormData set its own multipart boundary
 api.interceptors.request.use((config) => {
   const token = localStorage.getItem('joydeal_token');
   if (token) {
     config.headers.Authorization = `Bearer ${token}`;
+  }
+  if (typeof FormData !== 'undefined' && config.data instanceof FormData) {
+    if (config.headers && typeof config.headers.delete === 'function') {
+      config.headers.delete('Content-Type');
+    } else if (config.headers) {
+      delete config.headers['Content-Type'];
+    }
   }
   return config;
 });

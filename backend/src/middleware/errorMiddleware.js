@@ -9,8 +9,20 @@ function errorHandler(err, _req, res, _next) {
   let message = err.message || 'Internal Server Error';
   let errors = err.errors || null;
 
-  // Prisma known request errors
-  if (err.code === 'P2002') {
+  // Multer upload validation errors
+  if (err.name === 'MulterError') {
+    statusCode = 400;
+    if (err.code === 'LIMIT_FILE_SIZE') {
+      message = 'Image size must not exceed 4 MB.';
+    } else if (err.code === 'LIMIT_FILE_COUNT') {
+      message = 'Only one image file can be uploaded per request.';
+    } else if (err.code === 'LIMIT_UNEXPECTED_FILE') {
+      message = 'Unexpected upload field. Attach the image under the "image" field.';
+    } else {
+      message = err.message || 'Invalid file upload request.';
+    }
+  } else if (err.code === 'P2002') {
+    // Prisma known request errors
     statusCode = 409;
     const field = Array.isArray(err.meta?.target) ? err.meta.target.join(', ') : 'field';
     message = `A record with this ${field} already exists.`;

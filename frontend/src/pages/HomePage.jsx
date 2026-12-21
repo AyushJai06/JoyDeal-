@@ -46,6 +46,13 @@ export function HomePage() {
   const allProducts = productsResult?.items || [];
   const bestSellers = allProducts.slice(0, 4);
   const newArrivals = allProducts.slice(4, 8).length > 0 ? allProducts.slice(4, 8) : allProducts.slice(0, 4);
+  const customShowcaseProduct = allProducts.find(
+    (p) => p.category?.slug === 'customized-photo-frames' && p.images?.length > 0
+  );
+  const customShowcaseImage =
+    customShowcaseProduct?.images?.find((img) => img.isPrimary)?.imageUrl ||
+    customShowcaseProduct?.images?.[0]?.imageUrl ||
+    'https://images.unsplash.com/photo-1519710164239-da123dc03ef4?auto=format&fit=crop&w=700&q=80';
 
   return (
     <div>
@@ -139,12 +146,12 @@ export function HomePage() {
           <div className="min-h-[320px] bg-graphite flex items-center justify-center p-10">
             <div className="bg-ivory p-4 shadow-2xl border-[12px] border-[#1D1C1A] max-w-xs w-full">
               <img
-                src="https://images.unsplash.com/photo-1519710164239-da123dc03ef4?auto=format&fit=crop&w=700&q=80"
-                alt="Minimalist framed showcase"
+                src={customShowcaseImage}
+                alt={customShowcaseProduct?.name || 'Minimalist framed showcase'}
                 className="w-full aspect-[4/5] object-cover"
               />
               <p className="font-serif italic text-center text-charcoal mt-3">
-                Framed for Keeps · Joydeal Studio
+                {customShowcaseProduct?.name || 'Framed for Keeps'} · Joydeal Studio
               </p>
             </div>
           </div>

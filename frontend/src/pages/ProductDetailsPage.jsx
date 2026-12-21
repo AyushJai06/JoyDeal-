@@ -64,7 +64,7 @@ export function ProductDetailsPage() {
             {images[selectedImage]?.imageUrl ? (
               <img
                 src={images[selectedImage].imageUrl}
-                alt={product.name}
+                alt={images[selectedImage].altText || product.name}
                 className="w-full h-full object-cover"
               />
             ) : (
@@ -74,17 +74,23 @@ export function ProductDetailsPage() {
             )}
           </div>
           {images.length > 1 && (
-            <div className="flex gap-3">
+            <div className="flex flex-wrap gap-3">
               {images.map((img, idx) => (
                 <button
-                  key={img.id}
+                  key={img.id || `${img.imageUrl}-${idx}`}
                   type="button"
                   onClick={() => setSelectedImage(idx)}
-                  className={`w-20 h-24 overflow-hidden border-2 ${
-                    selectedImage === idx ? 'border-charcoal' : 'border-transparent opacity-70'
+                  className={`w-20 h-24 overflow-hidden border-2 transition-opacity ${
+                    selectedImage === idx
+                      ? 'border-charcoal opacity-100'
+                      : 'border-transparent opacity-70 hover:opacity-100'
                   }`}
                 >
-                  <img src={img.imageUrl} alt="" className="w-full h-full object-cover" />
+                  <img
+                    src={img.imageUrl}
+                    alt={img.altText || `${product.name} thumbnail ${idx + 1}`}
+                    className="w-full h-full object-cover"
+                  />
                 </button>
               ))}
             </div>

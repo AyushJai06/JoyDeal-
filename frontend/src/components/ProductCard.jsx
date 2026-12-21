@@ -3,9 +3,11 @@ import { Sparkles } from 'lucide-react';
 import { formatINR } from '../services/api';
 
 export function ProductCard({ product }) {
-  const primaryImage =
-    product.images?.find((img) => img.isPrimary)?.imageUrl || product.images?.[0]?.imageUrl;
-  const secondaryImage = product.images?.find((img) => !img.isPrimary)?.imageUrl;
+  const images = product.images || [];
+  const primaryObj = images.find((img) => img.isPrimary) || images[0] || null;
+  const secondaryObj = images.find((img) => img.id !== primaryObj?.id) || null;
+  const primaryImage = primaryObj?.imageUrl;
+  const secondaryImage = secondaryObj?.imageUrl;
 
   const regularPrice = Number(product.price || 0);
   const salePrice = product.discountPrice ? Number(product.discountPrice) : null;
@@ -23,7 +25,7 @@ export function ProductCard({ product }) {
         {primaryImage ? (
           <img
             src={primaryImage}
-            alt={product.name}
+            alt={primaryObj?.altText || product.name}
             loading="lazy"
             className={`w-full h-full object-cover transition-all duration-700 ${
               secondaryImage ? 'group-hover:opacity-0 group-hover:scale-105' : 'group-hover:scale-105'
@@ -37,7 +39,7 @@ export function ProductCard({ product }) {
         {secondaryImage && (
           <img
             src={secondaryImage}
-            alt={`${product.name} styled preview`}
+            alt={secondaryObj?.altText || `${product.name} styled preview`}
             loading="lazy"
             className="absolute inset-0 w-full h-full object-cover opacity-0 transition-all duration-700 group-hover:opacity-100 group-hover:scale-105"
           />

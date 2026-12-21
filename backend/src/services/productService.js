@@ -1,12 +1,51 @@
 const prisma = require('../config/prisma');
 const ApiError = require('../utils/ApiError');
 const slugify = require('../utils/slugify');
+const { deleteCloudinaryAssets } = require('./uploadService');
 
 const productInclude = {
   category: { select: { id: true, name: true, slug: true } },
-  images: { orderBy: { isPrimary: 'desc' } },
+  images: { orderBy: [{ isPrimary: 'desc' }, { sortOrder: 'asc' }] },
   variants: { orderBy: { additionalPrice: 'asc' } },
 };
+
+function toOptionalInt(value) {
+  if (value === undefined || value === null || value === '') return null;
+  const num = Number(value);
+  return Number.isInteger(num) && num >= 0 ? num : null;
+}
+
+function toOptionalString(value) {
+  if (value === undefined || value === null) return null;
+  const trimmed = String(value).trim();
+  return trimmed.length > 0 ? trimmed : null;
+}
+
+/**
+ * Normalizes product image payloads into deterministic sort order and ensures
+ * exactly one image is marked primary whenever at least one image exists.
+ */
+function normalizeProductImages(images = []) {
+  if (!Array.isArray(images) || images.length === 0) {
+    return [];
+  }
+
+  const flaggedPrimaryIndex = images.findIndex((img) => Boolean(img?.isPrimary));
+  const primaryIndex = flaggedPrimaryIndex >= 0 ? flaggedPrimaryIndex : 0;
+
+  return images.map((img, index) => ({
+    id: typeof img.id === 'string' && img.id.trim() ? img.id.trim() : undefined,
+    imageUrl: String(img.imageUrl).trim(),
+    publicId: toOptionalString(img.publicId),
+    altText: toOptionalString(img.altText),
+    width: toOptionalInt(img.width),
+    height: toOptionalInt(img.height),
+    format: toOptionalString(img.format)?.toLowerCase() || null,
+    bytes: toOptionalInt(img.bytes),
+    sortOrder: index,
+    isPrimary: index === primaryIndex,
+  }));
+}
 
 async function listProducts(query = {}) {
   const {
@@ -90,6 +129,8 @@ async function createProduct(data) {
   const existingSlug = await prisma.product.findUnique({ where: { slug: baseSlug } });
   const slug = existingSlug ? `${baseSlug}-${Date.now().toString(36)}` : baseSlug;
 
+  const normalizedImages = normalizeProductImages(data.images);
+
   return prisma.product.create({
     data: {
       name: String(data.name).trim(),
@@ -105,12 +146,9 @@ async function createProduct(data) {
       categoryId: data.categoryId,
       isActive: data.isActive !== undefined ? Boolean(data.isActive) : true,
       images:
-        Array.isArray(data.images) && data.images.length > 0
+        normalizedImages.length > 0
           ? {
-              create: data.images.map((img, index) => ({
-                imageUrl: String(img.imageUrl).trim(),
-                isPrimary: img.isPrimary !== undefined ? Boolean(img.isPrimary) : index === 0,
-              })),
+              create: normalizedImages.map(({ id: _ignoredId, ...img }) => img),
             }
           : undefined,
       variants:
@@ -130,6 +168,12 @@ async function createProduct(data) {
 }
 
 async function updateProduct(id, data) {
+  const existing = await prisma.product.findUnique({
+    where: { id },
+    include: { images: { select: { id: true, publicId: true } } },
+  });
+  if (!existing) throw new ApiError(404, 'Product not found.');
+
   const payload = {};
   if (data.name !== undefined) payload.name = String(data.name).trim();
   if (data.slug !== undefined) payload.slug = slugify(data.slug);
@@ -141,18 +185,107 @@ async function updateProduct(id, data) {
   }
   if (data.sku !== undefined) payload.sku = String(data.sku).trim().toUpperCase();
   if (data.stock !== undefined) payload.stock = Number(data.stock);
-  if (data.categoryId !== undefined) payload.categoryId = data.categoryId;
+  if (data.categoryId !== undefined) {
+    if (data.categoryId !== existing.categoryId) {
+      const category = await prisma.category.findUnique({ where: { id: data.categoryId } });
+      if (!category) throw new ApiError(400, 'Selected category does not exist.');
+    }
+    payload.categoryId = data.categoryId;
+  }
   if (data.isActive !== undefined) payload.isActive = Boolean(data.isActive);
 
-  return prisma.product.update({
-    where: { id },
-    data: payload,
-    include: productInclude,
+  const nextPrice = payload.price !== undefined ? payload.price : Number(existing.price);
+  const nextDiscount =
+    payload.discountPrice !== undefined
+      ? payload.discountPrice
+      : existing.discountPrice !== null
+        ? Number(existing.discountPrice)
+        : null;
+  if (nextDiscount !== null && nextDiscount >= nextPrice) {
+    throw new ApiError(400, 'Discount price must be less than regular price.');
+  }
+
+  if (data.images === undefined) {
+    return prisma.product.update({
+      where: { id },
+      data: payload,
+      include: productInclude,
+    });
+  }
+
+  const incomingImages = normalizeProductImages(data.images);
+  const existingById = new Map(existing.images.map((img) => [img.id, img]));
+  const retainedIds = [];
+  const stalePublicIds = [];
+
+  for (const img of incomingImages) {
+    if (img.id && existingById.has(img.id)) {
+      retainedIds.push(img.id);
+      const prev = existingById.get(img.id);
+      if (prev.publicId && prev.publicId !== img.publicId) {
+        stalePublicIds.push(prev.publicId);
+      }
+    }
+  }
+
+  for (const prev of existing.images) {
+    if (!retainedIds.includes(prev.id) && prev.publicId) {
+      stalePublicIds.push(prev.publicId);
+    }
+  }
+
+  const updatedProduct = await prisma.$transaction(async (tx) => {
+    await tx.product.update({
+      where: { id },
+      data: payload,
+    });
+
+    await tx.productImage.deleteMany({
+      where:
+        retainedIds.length > 0 ? { productId: id, id: { notIn: retainedIds } } : { productId: id },
+    });
+
+    for (const img of incomingImages) {
+      const { id: imgId, ...imgFields } = img;
+      if (imgId && existingById.has(imgId)) {
+        await tx.productImage.update({
+          where: { id: imgId },
+          data: imgFields,
+        });
+      } else {
+        await tx.productImage.create({
+          data: { productId: id, ...imgFields },
+        });
+      }
+    }
+
+    return tx.product.findUnique({
+      where: { id },
+      include: productInclude,
+    });
   });
+
+  if (stalePublicIds.length > 0) {
+    await deleteCloudinaryAssets(stalePublicIds).catch(() => {});
+  }
+
+  return updatedProduct;
 }
 
 async function deleteProduct(id) {
+  const existing = await prisma.product.findUnique({
+    where: { id },
+    include: { images: { select: { publicId: true } } },
+  });
+  if (!existing) throw new ApiError(404, 'Product not found.');
+
   await prisma.product.delete({ where: { id } });
+
+  const publicIds = existing.images.map((img) => img.publicId).filter(Boolean);
+  if (publicIds.length > 0) {
+    await deleteCloudinaryAssets(publicIds).catch(() => {});
+  }
+
   return { deleted: true };
 }
 
