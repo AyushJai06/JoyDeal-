@@ -56,23 +56,105 @@ const ALLOWED_ORDER_TRANSITIONS = {
   PENDING: ['CONFIRMED', 'PROCESSING', 'CANCELLED'],
   CONFIRMED: ['PROCESSING', 'SHIPPED', 'CANCELLED'],
   PROCESSING: ['SHIPPED', 'CANCELLED'],
-  SHIPPED: ['DELIVERED'],
+  SHIPPED: ['DELIVERED', 'CANCELLED'],
   DELIVERED: [],
   CANCELLED: [],
 };
 
-function getAllowedPaymentTransitions(order) {
-  const currentPayment = order?.paymentStatus;
-  const orderStatus = order?.orderStatus;
-  const method = String(order?.paymentMethod || 'COD').toUpperCase();
+const BLOCKED_FULFILLMENT_PAYMENT_STATUSES = ['FAILED', 'REFUNDED'];
 
-  if (currentPayment === 'REFUNDED') return [];
-  if (currentPayment === 'PAID') return ['REFUNDED'];
-  if (orderStatus === 'CANCELLED') return [];
-  if (method !== 'COD') return [];
-  if (currentPayment === 'PENDING') return ['PAID', 'FAILED'];
-  if (currentPayment === 'FAILED') return ['PENDING'];
-  return [];
+function getOrderTransitionBlockReason(order, nextStatus) {
+  if (!order) return 'Order not found.';
+  const currentStatus = order.orderStatus;
+  const paymentStatus = order.paymentStatus;
+  const method = String(order.paymentMethod || 'COD').toUpperCase();
+
+  if (currentStatus === nextStatus) {
+    return `Order is already marked as ${nextStatus}.`;
+  }
+
+  const baseAllowed = ALLOWED_ORDER_TRANSITIONS[currentStatus] || [];
+  if (!baseAllowed.includes(nextStatus)) {
+    return `Cannot transition order status from ${currentStatus} to ${nextStatus}.`;
+  }
+
+  // Cancellation / failed-delivery RTO is always allowed from pre-delivery states
+  if (nextStatus === 'CANCELLED') {
+    return null;
+  }
+
+  if (BLOCKED_FULFILLMENT_PAYMENT_STATUSES.includes(paymentStatus)) {
+    if (nextStatus === 'DELIVERED') {
+      return `Cannot mark an order as DELIVERED when payment status is ${paymentStatus}. Cancel the order (RTO) or resolve payment first.`;
+    }
+    return `Cannot move order to ${nextStatus} while payment status is ${paymentStatus}. Resolve payment or cancel the order (RTO).`;
+  }
+
+  if (nextStatus === 'DELIVERED' && method === 'COD' && paymentStatus !== 'PAID') {
+    return 'Cash on Delivery (COD) payment must be collected and marked PAID before marking the order DELIVERED.';
+  }
+
+  return null;
+}
+
+function getAllowedOrderTransitions(order) {
+  const baseAllowed = ALLOWED_ORDER_TRANSITIONS[order?.orderStatus] || [];
+  return baseAllowed.filter((nextStatus) => !getOrderTransitionBlockReason(order, nextStatus));
+}
+
+function getPaymentTransitionBlockReason(order, nextPaymentStatus) {
+  if (!order) return 'Order not found.';
+  const currentPayment = order.paymentStatus;
+  const orderStatus = order.orderStatus;
+  const method = String(order.paymentMethod || 'COD').toUpperCase();
+
+  if (currentPayment === nextPaymentStatus) {
+    return `Payment status is already ${nextPaymentStatus}.`;
+  }
+
+  if (currentPayment === 'REFUNDED') {
+    return 'Payment status (REFUNDED) has no further transitions.';
+  }
+
+  if (currentPayment === 'PAID') {
+    if (nextPaymentStatus === 'REFUNDED') return null;
+    return `Cannot transition payment status from PAID to ${nextPaymentStatus}.`;
+  }
+
+  if (method !== 'COD' && nextPaymentStatus === 'PAID') {
+    return 'Online payments are currently disabled and cannot be manually marked as paid.';
+  }
+
+  if (method !== 'COD') {
+    return `Manual payment status updates are disabled for ${method} orders until payment gateway integration.`;
+  }
+
+  if (orderStatus === 'CANCELLED') {
+    return 'Cannot mark an unpaid cancelled order as paid or failed.';
+  }
+
+  if (orderStatus === 'DELIVERED') {
+    if (nextPaymentStatus === 'FAILED') {
+      return 'Cannot change payment status to FAILED for a DELIVERED order. Refunds must use REFUNDED.';
+    }
+    if (currentPayment === 'PENDING' && nextPaymentStatus === 'PAID') return null;
+    if (currentPayment === 'FAILED' && nextPaymentStatus === 'PENDING') return null;
+    return `Cannot transition payment status from ${currentPayment} to ${nextPaymentStatus} on a DELIVERED order.`;
+  }
+
+  if (currentPayment === 'PENDING' && (nextPaymentStatus === 'PAID' || nextPaymentStatus === 'FAILED')) {
+    return null;
+  }
+  if (currentPayment === 'FAILED' && nextPaymentStatus === 'PENDING') {
+    return null;
+  }
+
+  return `Cannot transition payment status from ${currentPayment} to ${nextPaymentStatus}.`;
+}
+
+function getAllowedPaymentTransitions(order) {
+  const candidates = ['PAID', 'FAILED', 'PENDING', 'REFUNDED'];
+  return candidates.filter((nextStatus) => !getPaymentTransitionBlockReason(order, nextStatus));
 }
 
 function formatAdminOrder(order) {
@@ -84,7 +166,7 @@ function formatAdminOrder(order) {
     customer: user || null,
     itemCount,
     lineItemCount: items.length,
-    allowedOrderTransitions: ALLOWED_ORDER_TRANSITIONS[order.orderStatus] || [],
+    allowedOrderTransitions: getAllowedOrderTransitions(order),
     allowedPaymentTransitions: getAllowedPaymentTransitions(order),
   };
 }
@@ -855,6 +937,8 @@ async function updateAdminOrderStatus(identifier, rawNextStatus, actor = null) {
         id: true,
         orderNumber: true,
         orderStatus: true,
+        paymentStatus: true,
+        paymentMethod: true,
         items: true,
       },
     });
@@ -862,35 +946,36 @@ async function updateAdminOrderStatus(identifier, rawNextStatus, actor = null) {
       throw new ApiError(404, 'Order not found.');
     }
 
-    if (current.orderStatus === nextStatus) {
-      throw new ApiError(400, `Order is already marked as ${nextStatus}.`);
-    }
-
-    const allowedNext = ALLOWED_ORDER_TRANSITIONS[current.orderStatus] || [];
-    if (!allowedNext.includes(nextStatus)) {
-      throw new ApiError(
-        400,
-        `Cannot transition order status from ${current.orderStatus} to ${nextStatus}.`
-      );
+    const blockReason = getOrderTransitionBlockReason(current, nextStatus);
+    if (blockReason) {
+      throw new ApiError(400, blockReason);
     }
 
     const updatedCount = await tx.order.updateMany({
-      where: { id: current.id, orderStatus: current.orderStatus },
+      where: {
+        id: current.id,
+        orderStatus: current.orderStatus,
+        paymentStatus: current.paymentStatus,
+      },
       data: { orderStatus: nextStatus },
     });
     if (updatedCount.count !== 1) {
       throw new ApiError(409, 'Order status changed concurrently. Please refresh and try again.');
     }
 
-    // Restore stock exactly once only when transitioning into CANCELLED
+    // Restore stock exactly once only when transitioning into CANCELLED (including failed-delivery RTO)
     if (nextStatus === 'CANCELLED') {
+      const cancelReason =
+        current.orderStatus === 'SHIPPED'
+          ? `Order returned / cancelled (RTO) by admin (${current.orderNumber})`
+          : `Order cancelled by admin (${current.orderNumber})`;
       await restoreOrderInventory(tx, current.items, {
         orderId: current.id,
         orderNumber: current.orderNumber,
         performedById: actor?.id || null,
         performedByName: actor?.name || null,
         performedByEmail: actor?.email || null,
-        reason: `Order cancelled by admin (${current.orderNumber})`,
+        reason: cancelReason,
       });
     }
 
@@ -936,27 +1021,9 @@ async function updateAdminOrderPaymentStatus(identifier, payload = {}) {
         throw new ApiError(404, 'Order not found.');
       }
 
-      if (current.paymentStatus === nextPaymentStatus) {
-        throw new ApiError(400, `Payment status is already ${nextPaymentStatus}.`);
-      }
-
-      if (String(current.paymentMethod || '').toUpperCase() !== 'COD' && nextPaymentStatus === 'PAID') {
-        throw new ApiError(
-          400,
-          'Online payments are currently disabled and cannot be manually marked as paid.'
-        );
-      }
-
-      if (current.orderStatus === 'CANCELLED' && current.paymentStatus === 'PENDING') {
-        throw new ApiError(400, 'Cannot mark an unpaid cancelled order as paid or failed.');
-      }
-
-      const allowedNext = getAllowedPaymentTransitions(current);
-      if (!allowedNext.includes(nextPaymentStatus)) {
-        throw new ApiError(
-          400,
-          `Cannot transition payment status from ${current.paymentStatus} to ${nextPaymentStatus}.`
-        );
+      const paymentBlockReason = getPaymentTransitionBlockReason(current, nextPaymentStatus);
+      if (paymentBlockReason) {
+        throw new ApiError(400, paymentBlockReason);
       }
 
       await tx.order.update({
@@ -1011,5 +1078,8 @@ module.exports = {
   updateAdminOrderStatus,
   updateAdminOrderPaymentStatus,
   ALLOWED_ORDER_TRANSITIONS,
+  getOrderTransitionBlockReason,
+  getAllowedOrderTransitions,
+  getPaymentTransitionBlockReason,
   getAllowedPaymentTransitions,
 };

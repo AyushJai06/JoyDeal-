@@ -47,11 +47,19 @@ export function AdminOrderDetailsPanel({
   const [selectedPaymentStatus, setSelectedPaymentStatus] = useState('');
   const [transactionId, setTransactionId] = useState('');
 
-  // Pending confirmation dialog state: { type: 'order' | 'payment', nextStatus, transactionId }
+  // Pending confirmation dialog state: { type: 'order' | 'payment', fromStatus, nextStatus, transactionId }
   const [confirmAction, setConfirmAction] = useState(null);
+  const [modalErr, setModalErr] = useState('');
+  const [modalStale, setModalStale] = useState(false);
   const [submitting, setSubmitting] = useState(false);
   const [actionMsg, setActionMsg] = useState('');
   const [actionErr, setActionErr] = useState('');
+
+  const closeConfirmModal = () => {
+    setConfirmAction(null);
+    setModalErr('');
+    setModalStale(false);
+  };
 
   const fetchLatestOrder = async () => {
     setLoading(true);
@@ -61,8 +69,10 @@ export function AdminOrderDetailsPanel({
       setOrder(fresh);
       setSelectedOrderStatus(fresh.allowedOrderTransitions?.[0] || '');
       setSelectedPaymentStatus(fresh.allowedPaymentTransitions?.[0] || '');
+      return fresh;
     } catch (err) {
       setLoadError(err.message || 'Unable to load order details.');
+      return null;
     } finally {
       setLoading(false);
     }
@@ -76,16 +86,65 @@ export function AdminOrderDetailsPanel({
     if (!confirmAction) return undefined;
     const onKeyDown = (e) => {
       if (e.key === 'Escape' && !submitting) {
-        setConfirmAction(null);
+        closeConfirmModal();
       }
     };
     window.addEventListener('keydown', onKeyDown);
     return () => window.removeEventListener('keydown', onKeyDown);
   }, [confirmAction, submitting]);
 
+  const handleOpenOrderConfirm = () => {
+    setActionErr('');
+    setActionMsg('');
+    setModalErr('');
+    setModalStale(false);
+    if (!selectedOrderStatus || !allowedOrderTransitions.includes(selectedOrderStatus)) {
+      setActionErr('Please select a valid next order status transition.');
+      return;
+    }
+    if (
+      selectedOrderStatus === 'DELIVERED' &&
+      order.paymentMethod === 'COD' &&
+      order.paymentStatus !== 'PAID'
+    ) {
+      setActionErr(
+        'Cash on Delivery (COD) cash must be collected and marked PAID before marking this order DELIVERED.'
+      );
+      return;
+    }
+    setConfirmAction({
+      type: 'order',
+      fromStatus: order.orderStatus,
+      nextStatus: selectedOrderStatus,
+    });
+  };
+
+  const handleOpenPaymentConfirm = () => {
+    setActionErr('');
+    setActionMsg('');
+    setModalErr('');
+    setModalStale(false);
+    if (!selectedPaymentStatus || !allowedPaymentTransitions.includes(selectedPaymentStatus)) {
+      setActionErr('Please select an allowed payment status transition.');
+      return;
+    }
+    if (order.orderStatus === 'DELIVERED' && selectedPaymentStatus === 'FAILED') {
+      setActionErr('Cannot change payment status to FAILED for a DELIVERED order.');
+      return;
+    }
+    setConfirmAction({
+      type: 'payment',
+      fromStatus: order.paymentStatus,
+      nextStatus: selectedPaymentStatus,
+      transactionId: transactionId.trim(),
+    });
+  };
+
   const handleConfirmMutation = async () => {
     if (!confirmAction || !order) return;
     setSubmitting(true);
+    setModalErr('');
+    setModalStale(false);
     setActionErr('');
     setActionMsg('');
     try {
@@ -110,10 +169,24 @@ export function AdminOrderDetailsPanel({
       setOrder(updated);
       setSelectedOrderStatus(updated.allowedOrderTransitions?.[0] || '');
       setSelectedPaymentStatus(updated.allowedPaymentTransitions?.[0] || '');
-      setConfirmAction(null);
+      closeConfirmModal();
       if (onOrderUpdated) await onOrderUpdated(updated);
     } catch (err) {
-      setActionErr(err.message || 'Failed to update order.');
+      const msg = err.message || 'Failed to update order.';
+      setModalErr(msg);
+      setActionErr(msg);
+      const httpStatus = err.status ?? err.response?.status;
+      if (httpStatus === 400 || httpStatus === 409) {
+        setModalStale(true);
+        const fresh = await fetchLatestOrder();
+        if (fresh && onOrderUpdated) {
+          try {
+            await onOrderUpdated(fresh);
+          } catch {
+            // Preserve rejection visibility if parent table refresh fails
+          }
+        }
+      }
     } finally {
       setSubmitting(false);
     }
@@ -201,7 +274,7 @@ export function AdminOrderDetailsPanel({
         <div
           className="fixed inset-0 z-50 bg-charcoal/55 flex items-center justify-center p-4"
           onClick={() => {
-            if (!submitting) setConfirmAction(null);
+            if (!submitting) closeConfirmModal();
           }}
         >
           <div
@@ -215,12 +288,14 @@ export function AdminOrderDetailsPanel({
               <div className="space-y-1.5 text-xs">
                 <p className="font-semibold text-base font-serif text-charcoal">
                   {confirmAction.type === 'order'
-                    ? `Confirm Order Status: ${order.orderStatus} → ${confirmAction.nextStatus}`
-                    : `Confirm Payment Status: ${order.paymentStatus} → ${confirmAction.nextStatus}`}
+                    ? `Confirm Order Status: ${confirmAction.fromStatus || order.orderStatus} → ${confirmAction.nextStatus}`
+                    : `Confirm Payment Status: ${confirmAction.fromStatus || order.paymentStatus} → ${confirmAction.nextStatus}`}
                 </p>
                 <p className="text-muted leading-relaxed">
                   {confirmAction.type === 'order' && confirmAction.nextStatus === 'CANCELLED'
-                    ? 'Cancelling this order will restore reserved product & variant inventory once and cannot be reversed.'
+                    ? order.orderStatus === 'SHIPPED'
+                      ? 'Cancelling this shipped order as failed delivery / RTO will restore reserved product & variant inventory once and cannot be reversed.'
+                      : 'Cancelling this order will restore reserved product & variant inventory once and cannot be reversed.'
                     : confirmAction.type === 'payment' && confirmAction.nextStatus === 'PAID'
                       ? 'Confirm that Cash on Delivery (COD) payment has actually been collected before marking PAID.'
                       : 'This update will be recorded immediately in PostgreSQL.'}
@@ -232,23 +307,40 @@ export function AdminOrderDetailsPanel({
                 )}
               </div>
             </div>
+
+            {modalErr && (
+              <div
+                role="alert"
+                className="border border-crimson/40 bg-red-50/80 px-3.5 py-2.5 text-xs text-crimson space-y-1"
+              >
+                <p className="font-medium leading-relaxed">{modalErr}</p>
+                {modalStale && (
+                  <p className="text-[11px] text-muted">
+                    Latest order state refreshed ({order.orderStatus} · Payment: {order.paymentStatus}). Close this dialog to review updated options.
+                  </p>
+                )}
+              </div>
+            )}
+
             <div className="flex flex-wrap justify-end gap-2.5 pt-2 border-t border-sand">
               <button
                 type="button"
                 disabled={submitting}
-                onClick={() => setConfirmAction(null)}
+                onClick={closeConfirmModal}
                 className="btn-outline py-2 px-4 text-xs"
               >
-                Cancel
+                {modalStale ? 'Close' : 'Cancel'}
               </button>
-              <button
-                type="button"
-                disabled={submitting}
-                onClick={handleConfirmMutation}
-                className="btn-primary py-2 px-5 text-xs"
-              >
-                {submitting ? 'Updating...' : 'Confirm Change'}
-              </button>
+              {!modalStale && (
+                <button
+                  type="button"
+                  disabled={submitting}
+                  onClick={handleConfirmMutation}
+                  className="btn-primary py-2 px-5 text-xs"
+                >
+                  {submitting ? 'Updating...' : 'Confirm Change'}
+                </button>
+              )}
             </div>
           </div>
         </div>
@@ -423,6 +515,33 @@ export function AdminOrderDetailsPanel({
               <strong className="text-charcoal">{order.orderStatus}</strong>
             </p>
 
+            {order.paymentMethod === 'COD' &&
+              order.orderStatus === 'SHIPPED' &&
+              order.paymentStatus === 'PENDING' && (
+                <div className="bg-amber-50 border border-amber-200 p-3 text-xs text-amber-900 space-y-1">
+                  <p className="font-semibold">COD Settlement Required Before Delivery</p>
+                  <p className="leading-relaxed">
+                    Cash on Delivery (COD) cash must be collected and marked <strong>PAID</strong>{' '}
+                    in Payment &amp; Settlement before marking this order <strong>DELIVERED</strong>.
+                    If doorstep collection failed, mark payment <strong>FAILED</strong> or cancel
+                    this order (RTO) to restore inventory once.
+                  </p>
+                </div>
+              )}
+
+            {(order.paymentStatus === 'FAILED' || order.paymentStatus === 'REFUNDED') &&
+              order.orderStatus !== 'CANCELLED' &&
+              order.orderStatus !== 'DELIVERED' && (
+                <div className="bg-red-50 border border-crimson/30 p-3 text-xs text-crimson space-y-1">
+                  <p className="font-semibold">Fulfillment Paused ({order.paymentStatus} Payment)</p>
+                  <p className="leading-relaxed">
+                    Orders with {order.paymentStatus} payment cannot advance or be marked{' '}
+                    <strong>DELIVERED</strong>. Cancel the order (RTO) to restore reserved stock
+                    once, or resolve COD payment status first.
+                  </p>
+                </div>
+              )}
+
             {allowedOrderTransitions.length === 0 ? (
               <p className="text-xs bg-ivory border border-sand p-3 text-muted">
                 <strong>{order.orderStatus}</strong> is a terminal order state; no further status changes are permitted.
@@ -442,7 +561,9 @@ export function AdminOrderDetailsPanel({
                   >
                     {allowedOrderTransitions.map((st) => (
                       <option key={st} value={st}>
-                        {st}
+                        {st === 'CANCELLED' && order.orderStatus === 'SHIPPED'
+                          ? 'CANCELLED (Failed Delivery / RTO — Restores Stock)'
+                          : st}
                       </option>
                     ))}
                   </select>
@@ -451,11 +572,7 @@ export function AdminOrderDetailsPanel({
                 <button
                   type="button"
                   disabled={submitting || !selectedOrderStatus}
-                  onClick={() => {
-                    setActionErr('');
-                    setActionMsg('');
-                    setConfirmAction({ type: 'order', nextStatus: selectedOrderStatus });
-                  }}
+                  onClick={handleOpenOrderConfirm}
                   className="btn-primary w-full py-2.5 text-xs"
                 >
                   Update Order Status
@@ -490,10 +607,18 @@ export function AdminOrderDetailsPanel({
               </p>
             </div>
 
+            {order.paymentMethod === 'COD' && order.orderStatus === 'DELIVERED' && (
+              <p className="bg-ivory border border-sand p-2.5 text-[11px] text-muted leading-relaxed">
+                Delivered COD orders cannot be marked <strong>FAILED</strong>. Collect pending COD
+                or record post-delivery returns using <strong>REFUNDED</strong>.
+              </p>
+            )}
+
             {allowedPaymentTransitions.length === 0 ? (
               <p className="bg-ivory border border-sand p-3 text-muted">
-                {order.orderStatus === 'CANCELLED' && order.paymentStatus === 'PENDING'
-                  ? 'Unpaid cancelled orders cannot be marked as paid.'
+                {order.orderStatus === 'CANCELLED' &&
+                (order.paymentStatus === 'PENDING' || order.paymentStatus === 'FAILED')
+                  ? 'Unpaid cancelled orders cannot be marked as paid or failed.'
                   : order.paymentMethod !== 'COD'
                     ? 'Manual payment settlement is disabled for non-COD methods until gateway integration.'
                     : `Payment status (${order.paymentStatus}) has no further transitions.`}
@@ -513,7 +638,13 @@ export function AdminOrderDetailsPanel({
                   >
                     {allowedPaymentTransitions.map((ps) => (
                       <option key={ps} value={ps}>
-                        {ps === 'PAID' ? 'PAID (COD Collected)' : ps}
+                        {ps === 'PAID'
+                          ? 'PAID (COD Cash Collected)'
+                          : ps === 'FAILED'
+                            ? 'FAILED (Collection Failed — Eligible for RTO Cancel)'
+                            : ps === 'PENDING'
+                              ? 'PENDING (Reset for Retry)'
+                              : ps}
                       </option>
                     ))}
                   </select>
@@ -540,15 +671,7 @@ export function AdminOrderDetailsPanel({
                 <button
                   type="button"
                   disabled={submitting || !selectedPaymentStatus}
-                  onClick={() => {
-                    setActionErr('');
-                    setActionMsg('');
-                    setConfirmAction({
-                      type: 'payment',
-                      nextStatus: selectedPaymentStatus,
-                      transactionId: transactionId.trim(),
-                    });
-                  }}
+                  onClick={handleOpenPaymentConfirm}
                   className="btn-outline w-full py-2.5 text-xs border-charcoal text-charcoal hover:bg-charcoal hover:text-white"
                 >
                   Update Payment Status
