@@ -313,7 +313,7 @@ export function AdminInventoryManager({ onInventoryUpdated }) {
             onClick={() => setSubView('levels')}
             className={`inline-flex items-center gap-2 px-3.5 py-2 text-xs uppercase tracking-wider font-medium transition-colors ${
               subView === 'levels'
-                ? 'bg-obsidian text-ivory'
+                ? 'bg-charcoal text-ivory'
                 : 'text-charcoal hover:bg-white'
             }`}
           >
@@ -324,7 +324,7 @@ export function AdminInventoryManager({ onInventoryUpdated }) {
             onClick={() => setSubView('history')}
             className={`inline-flex items-center gap-2 px-3.5 py-2 text-xs uppercase tracking-wider font-medium transition-colors ${
               subView === 'history'
-                ? 'bg-obsidian text-ivory'
+                ? 'bg-charcoal text-ivory'
                 : 'text-charcoal hover:bg-white'
             }`}
           >
@@ -457,7 +457,7 @@ export function AdminInventoryManager({ onInventoryUpdated }) {
                 </div>
                 <button
                   type="submit"
-                  className="px-4 py-2 bg-obsidian text-ivory text-xs uppercase tracking-wider hover:bg-charcoal transition-colors"
+                  className="px-4 py-2 bg-charcoal text-ivory text-xs uppercase tracking-wider hover:bg-graphite transition-colors"
                 >
                   Search
                 </button>
@@ -681,7 +681,7 @@ export function AdminInventoryManager({ onInventoryUpdated }) {
                               <button
                                 type="button"
                                 onClick={() => openAdjustModal(item)}
-                                className="inline-flex items-center gap-1.5 px-3 py-1.5 bg-obsidian text-ivory text-xs uppercase tracking-wider hover:bg-charcoal transition-colors"
+                                className="inline-flex items-center gap-1.5 px-3 py-1.5 bg-charcoal text-ivory text-xs uppercase tracking-wider hover:bg-graphite transition-colors"
                               >
                                 <SlidersHorizontal className="w-3.5 h-3.5" /> Adjust Stock
                               </button>
@@ -783,7 +783,7 @@ export function AdminInventoryManager({ onInventoryUpdated }) {
                           <button
                             type="button"
                             onClick={() => openAdjustModal(item)}
-                            className="px-3 py-1.5 bg-obsidian text-ivory text-xs uppercase tracking-wider"
+                            className="px-3 py-1.5 bg-charcoal text-ivory text-xs uppercase tracking-wider hover:bg-graphite transition-colors"
                           >
                             Adjust Stock
                           </button>
@@ -831,7 +831,7 @@ export function AdminInventoryManager({ onInventoryUpdated }) {
           role="dialog"
           aria-modal="true"
           aria-label="Product Inventory Details"
-          className="fixed inset-0 z-40 bg-obsidian/50 flex items-center justify-center p-4"
+          className="fixed inset-0 z-40 bg-charcoal/50 flex items-center justify-center p-4"
         >
           <div className="bg-surface border border-sand w-full max-w-2xl max-h-[88vh] overflow-y-auto p-6 space-y-5">
             <div className="flex items-start justify-between gap-4 border-b border-sand pb-3">
@@ -876,7 +876,7 @@ export function AdminInventoryManager({ onInventoryUpdated }) {
                     <button
                       type="button"
                       onClick={() => openAdjustModal(detailData.product)}
-                      className="px-3 py-1.5 bg-obsidian text-ivory text-xs uppercase tracking-wider hover:bg-charcoal"
+                      className="px-3 py-1.5 bg-charcoal text-ivory text-xs uppercase tracking-wider hover:bg-graphite transition-colors"
                     >
                       Adjust Base Stock
                     </button>
@@ -983,7 +983,7 @@ export function AdminInventoryManager({ onInventoryUpdated }) {
           role="dialog"
           aria-modal="true"
           aria-label="Adjust Product Stock"
-          className="fixed inset-0 z-50 bg-obsidian/50 flex items-center justify-center p-4"
+          className="fixed inset-0 z-50 bg-charcoal/50 flex items-center justify-center p-4"
         >
           <form
             onSubmit={handleReviewAdjustment}
@@ -1055,7 +1055,7 @@ export function AdminInventoryManager({ onInventoryUpdated }) {
                     }}
                     className={`px-3 py-2 border text-xs font-medium transition-colors ${
                       adjustType === key
-                        ? 'bg-obsidian text-ivory border-obsidian'
+                        ? 'bg-charcoal text-ivory border-charcoal'
                         : 'bg-white text-charcoal border-sand hover:border-charcoal'
                     }`}
                   >
@@ -1156,7 +1156,7 @@ export function AdminInventoryManager({ onInventoryUpdated }) {
               </button>
               <button
                 type="submit"
-                className="px-5 py-2 bg-obsidian text-ivory text-xs uppercase tracking-wider hover:bg-charcoal"
+                className="px-5 py-2 bg-charcoal text-ivory text-xs uppercase tracking-wider hover:bg-graphite transition-colors"
               >
                 Review Adjustment
               </button>
@@ -1171,7 +1171,7 @@ export function AdminInventoryManager({ onInventoryUpdated }) {
           role="dialog"
           aria-modal="true"
           aria-label="Confirm Inventory Adjustment"
-          className="fixed inset-0 z-50 bg-obsidian/60 flex items-center justify-center p-4"
+          className="fixed inset-0 z-50 bg-charcoal/60 flex items-center justify-center p-4"
         >
           <div className="bg-surface border border-sand w-full max-w-md p-6 space-y-5">
             <div className="border-b border-sand pb-3">
@@ -1259,7 +1259,7 @@ export function AdminInventoryManager({ onInventoryUpdated }) {
                 type="button"
                 disabled={submitting}
                 onClick={handleConfirmAdjustment}
-                className="px-5 py-2 bg-obsidian text-ivory text-xs uppercase tracking-wider hover:bg-charcoal disabled:opacity-50"
+                className="px-5 py-2 bg-charcoal text-ivory text-xs uppercase tracking-wider hover:bg-graphite transition-colors disabled:opacity-50"
               >
                 {submitting ? 'Saving Stock...' : 'Confirm & Save'}
               </button>

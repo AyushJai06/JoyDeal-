@@ -134,7 +134,7 @@ export function AdminInventoryHistorySection({
             </div>
             <button
               type="submit"
-              className="px-4 py-2 bg-obsidian text-ivory text-xs uppercase tracking-wider hover:bg-charcoal transition-colors"
+              className="px-4 py-2 bg-charcoal text-ivory text-xs uppercase tracking-wider hover:bg-graphite transition-colors"
             >
               Search
             </button>
