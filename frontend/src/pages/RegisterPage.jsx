@@ -1,14 +1,16 @@
 import { useState } from 'react';
-import { Link, useNavigate } from 'react-router-dom';
+import { Link, useLocation, useNavigate } from 'react-router-dom';
 import { useAuth } from '../context/AuthContext';
 import { ErrorMessage } from '../components/ErrorMessage';
 
 export function RegisterPage() {
   const { register } = useAuth();
   const navigate = useNavigate();
+  const location = useLocation();
   const [form, setForm] = useState({ name: '', email: '', phone: '', password: '' });
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState('');
+  const redirectTo = location.state?.from;
 
   const handleSubmit = async (e) => {
     e.preventDefault();
@@ -16,7 +18,7 @@ export function RegisterPage() {
     setError('');
     try {
       await register(form);
-      navigate('/account');
+      navigate(redirectTo || '/account');
     } catch (err) {
       setError(err.message || 'Registration failed.');
     } finally {
@@ -82,7 +84,7 @@ export function RegisterPage() {
 
         <p className="text-center text-xs text-muted pt-3 border-t border-sand">
           Already have an account?{' '}
-          <Link to="/login" className="text-charcoal font-semibold underline">
+          <Link to="/login" state={location.state} className="text-charcoal font-semibold underline">
             Sign in
           </Link>
         </p>

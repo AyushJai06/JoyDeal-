@@ -2,6 +2,7 @@ import { useState } from 'react';
 import { Link, useNavigate } from 'react-router-dom';
 import { Menu, ShoppingBag, User, Search, X, Shield, Sparkles } from 'lucide-react';
 import { useAuth } from '../context/AuthContext';
+import { useCart } from '../context/CartContext';
 import { MobileNav } from './MobileNav';
 import { SearchBar } from './SearchBar';
 
@@ -18,6 +19,7 @@ const NAV_LINKS = [
 export function Navbar() {
   const navigate = useNavigate();
   const { user, isAdmin } = useAuth();
+  const { itemCount } = useCart();
   const [mobileOpen, setMobileOpen] = useState(false);
   const [searchOpen, setSearchOpen] = useState(false);
 
@@ -88,8 +90,13 @@ export function Navbar() {
             >
               <User className="w-5 h-5" />
             </Link>
-            <Link to="/cart" className="p-2 text-charcoal/80 hover:text-charcoal" aria-label="Cart">
+            <Link to="/cart" className="relative p-2 text-charcoal/80 hover:text-charcoal" aria-label="Cart">
               <ShoppingBag className="w-5 h-5" />
+              {itemCount > 0 && (
+                <span className="absolute -top-0.5 -right-0.5 min-w-[18px] h-[18px] px-1 rounded-full bg-charcoal text-white text-[10px] font-semibold flex items-center justify-center tabular-nums">
+                  {itemCount > 99 ? '99+' : itemCount}
+                </span>
+              )}
             </Link>
           </div>
         </div>

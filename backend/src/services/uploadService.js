@@ -2,13 +2,15 @@ const { getConfiguredCloudinary } = require('../config/cloudinary');
 const { env } = require('../config/env');
 const ApiError = require('../utils/ApiError');
 
+const CUSTOMIZATION_UPLOAD_FOLDER = 'joydeal/customizations';
+
 /**
  * Streams an in-memory image buffer directly to Cloudinary and returns
- * the canonical URL and media metadata for persistence in ProductImage.
+ * the canonical URL and media metadata.
  */
-function uploadProductImageBuffer(file) {
+function uploadProductImageBuffer(file, options = {}) {
   const cloudinary = getConfiguredCloudinary();
-  const folder = env.cloudinaryFolder;
+  const folder = String(options.folder || env.cloudinaryFolder).trim() || env.cloudinaryFolder;
 
   return new Promise((resolve, reject) => {
     const stream = cloudinary.uploader.upload_stream(
@@ -42,16 +44,22 @@ function uploadProductImageBuffer(file) {
 }
 
 /**
- * Best-effort cleanup of Cloudinary image assets scoped to the configured folder.
+ * Best-effort cleanup of Cloudinary image assets scoped to approved Joydeal folders.
  * Ignores null/empty values and non-matching prefixes for safety.
  */
 async function deleteCloudinaryAssets(publicIds = []) {
-  const allowedPrefix = `${env.cloudinaryFolder.replace(/\/+$/, '')}/`;
+  const allowedPrefixes = Array.from(
+    new Set([
+      `${env.cloudinaryFolder.replace(/\/+$/, '')}/`,
+      `${CUSTOMIZATION_UPLOAD_FOLDER}/`,
+    ])
+  );
+
   const uniqueIds = Array.from(
     new Set(
       (publicIds || [])
         .map((id) => (typeof id === 'string' ? id.trim() : ''))
-        .filter((id) => id && id.startsWith(allowedPrefix))
+        .filter((id) => id && allowedPrefixes.some((prefix) => id.startsWith(prefix)))
     )
   );
 
@@ -85,6 +93,7 @@ async function deleteCloudinaryAssets(publicIds = []) {
 }
 
 module.exports = {
+  CUSTOMIZATION_UPLOAD_FOLDER,
   uploadProductImageBuffer,
   deleteCloudinaryAssets,
 };

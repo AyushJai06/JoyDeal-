@@ -1,20 +1,22 @@
 import { useState } from 'react';
-import { Link, useNavigate } from 'react-router-dom';
+import { Link, useLocation, useNavigate } from 'react-router-dom';
 import { useAuth } from '../context/AuthContext';
 import { LoginForm } from '../components/LoginForm';
 
 export function LoginPage() {
   const { login } = useAuth();
   const navigate = useNavigate();
+  const location = useLocation();
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState('');
+  const redirectTo = location.state?.from;
 
   const handleLogin = async (credentials) => {
     setBusy(true);
     setError('');
     try {
       const user = await login(credentials);
-      navigate(user.role === 'ADMIN' ? '/admin' : '/account');
+      navigate(redirectTo || (user.role === 'ADMIN' ? '/admin' : '/account'));
     } catch (err) {
       setError(err.message || 'Login failed.');
     } finally {
@@ -36,7 +38,7 @@ export function LoginPage() {
 
         <p className="text-center text-xs text-muted pt-3 border-t border-sand">
           New to Joydeal.store?{' '}
-          <Link to="/register" className="text-charcoal font-semibold underline">
+          <Link to="/register" state={location.state} className="text-charcoal font-semibold underline">
             Create an account
           </Link>
         </p>

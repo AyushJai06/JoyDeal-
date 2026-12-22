@@ -129,15 +129,16 @@ model ProductVariant {
   additionalPrice Decimal @default(0) @db.Decimal(10, 2)
   stock           Int     @default(0)
 
-  product   Product    @relation(fields: [productId], references: [id], onDelete: Cascade)
-  cartItems CartItem[]
+  product    Product     @relation(fields: [productId], references: [id], onDelete: Cascade)
+  cartItems  CartItem[]
+  orderItems OrderItem[]
 
   @@unique([productId, name, value])
   @@index([productId])
 }
 
 model Address {
-  id          String @id @default(uuid())
+  id          String  @id @default(uuid())
   userId      String
   fullName    String
   phone       String
@@ -145,12 +146,15 @@ model Address {
   city        String
   state       String
   postalCode  String
-  country     String @default("India")
+  country     String  @default("India")
+  isDefault   Boolean @default(false)
+  isArchived  Boolean @default(false)
 
   user   User    @relation(fields: [userId], references: [id], onDelete: Cascade)
   orders Order[]
 
   @@index([userId])
+  @@index([userId, isArchived])
 }
 
 model Cart {
@@ -163,33 +167,39 @@ model Cart {
 }
 
 model CartItem {
-  id        String  @id @default(uuid())
-  cartId    String
-  productId String
-  variantId String?
-  quantity  Int     @default(1)
+  id              String  @id @default(uuid())
+  cartId          String
+  productId       String
+  variantId       String?
+  customizationId String? @unique
+  quantity        Int     @default(1)
 
-  cart    Cart            @relation(fields: [cartId], references: [id], onDelete: Cascade)
-  product Product         @relation(fields: [productId], references: [id], onDelete: Cascade)
-  variant ProductVariant? @relation(fields: [variantId], references: [id], onDelete: SetNull)
+  cart          Cart            @relation(fields: [cartId], references: [id], onDelete: Cascade)
+  product       Product         @relation(fields: [productId], references: [id], onDelete: Cascade)
+  variant       ProductVariant? @relation(fields: [variantId], references: [id], onDelete: SetNull)
+  customization Customization?  @relation(fields: [customizationId], references: [id], onDelete: SetNull)
 
   @@index([cartId])
   @@index([productId])
   @@index([variantId])
+  @@index([customizationId])
 }
 
 model Order {
-  id            String        @id @default(uuid())
-  userId        String
-  addressId     String
-  orderNumber   String        @unique
-  subtotal      Decimal       @db.Decimal(10, 2)
-  shippingCost  Decimal       @default(0) @db.Decimal(10, 2)
-  discount      Decimal       @default(0) @db.Decimal(10, 2)
-  totalAmount   Decimal       @db.Decimal(10, 2)
-  orderStatus   OrderStatus   @default(PENDING)
-  paymentStatus PaymentStatus @default(PENDING)
-  createdAt     DateTime      @default(now())
+  id              String        @id @default(uuid())
+  userId          String
+  addressId       String
+  orderNumber     String        @unique
+  subtotal        Decimal       @db.Decimal(10, 2)
+  shippingCost    Decimal       @default(0) @db.Decimal(10, 2)
+  discount        Decimal       @default(0) @db.Decimal(10, 2)
+  totalAmount     Decimal       @db.Decimal(10, 2)
+  orderStatus     OrderStatus   @default(PENDING)
+  paymentStatus   PaymentStatus @default(PENDING)
+  paymentMethod   String        @default("COD")
+  shippingAddress Json?
+  notes           String?
+  createdAt       DateTime      @default(now())
 
   user     User        @relation(fields: [userId], references: [id], onDelete: Restrict)
   address  Address     @relation(fields: [addressId], references: [id], onDelete: Restrict)
@@ -202,19 +212,30 @@ model Order {
 }
 
 model OrderItem {
-  id          String  @id @default(uuid())
-  orderId     String
-  productId   String?
-  productName String
-  quantity    Int
-  unitPrice   Decimal @db.Decimal(10, 2)
-  subtotal    Decimal @db.Decimal(10, 2)
+  id                    String  @id @default(uuid())
+  orderId               String
+  productId             String?
+  variantId             String?
+  customizationId       String?
+  productName           String
+  sku                   String?
+  imageUrl              String?
+  variantName           String?
+  variantValue          String?
+  quantity              Int
+  unitPrice             Decimal @db.Decimal(10, 2)
+  subtotal              Decimal @db.Decimal(10, 2)
+  customizationSnapshot Json?
 
-  order   Order    @relation(fields: [orderId], references: [id], onDelete: Cascade)
-  product Product? @relation(fields: [productId], references: [id], onDelete: SetNull)
+  order         Order           @relation(fields: [orderId], references: [id], onDelete: Cascade)
+  product       Product?        @relation(fields: [productId], references: [id], onDelete: SetNull)
+  variant       ProductVariant? @relation(fields: [variantId], references: [id], onDelete: SetNull)
+  customization Customization?  @relation(fields: [customizationId], references: [id], onDelete: SetNull)
 
   @@index([orderId])
   @@index([productId])
+  @@index([variantId])
+  @@index([customizationId])
 }
 
 model Payment {
@@ -236,14 +257,18 @@ model Customization {
   id           String      @id @default(uuid())
   productId    String
   userId       String
-  imageUrl     String
+  imageUrl     String?
+  publicId     String?
   frameSize    String
   orientation  Orientation @default(PORTRAIT)
   customText   String?
   instructions String?
+  createdAt    DateTime    @default(now())
 
-  product Product @relation(fields: [productId], references: [id], onDelete: Cascade)
-  user    User    @relation(fields: [userId], references: [id], onDelete: Cascade)
+  product    Product     @relation(fields: [productId], references: [id], onDelete: Cascade)
+  user       User        @relation(fields: [userId], references: [id], onDelete: Cascade)
+  cartItem   CartItem?
+  orderItems OrderItem[]
 
   @@index([productId])
   @@index([userId])
