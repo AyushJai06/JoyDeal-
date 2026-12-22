@@ -1,4 +1,5 @@
 import { useState } from 'react';
+import { useSearchParams } from 'react-router-dom';
 import {
   Boxes,
   FolderTree,
@@ -18,6 +19,7 @@ import { formatINR } from '../services/api';
 import { LoadingSpinner } from '../components/LoadingSpinner';
 import { ErrorMessage } from '../components/ErrorMessage';
 import { AdminProductForm } from '../components/AdminProductForm';
+import { AdminOrdersManager } from '../components/AdminOrdersManager';
 
 const TABS = [
   { id: 'overview', label: 'Overview', icon: LayoutDashboard },
@@ -29,7 +31,11 @@ const TABS = [
 ];
 
 export function AdminDashboardPage() {
-  const [tab, setTab] = useState('overview');
+  const [searchParams, setSearchParams] = useSearchParams();
+  const initialTab = TABS.some((t) => t.id === searchParams.get('tab'))
+    ? searchParams.get('tab')
+    : 'overview';
+  const [tab, setTab] = useState(initialTab);
   const [actionMsg, setActionMsg] = useState('');
   const [actionErr, setActionErr] = useState('');
 
@@ -117,6 +123,7 @@ export function AdminDashboardPage() {
             key={id}
             onClick={() => {
               setTab(id);
+              setSearchParams(id === 'overview' ? {} : { tab: id });
               setActionMsg('');
               setActionErr('');
             }}
@@ -333,8 +340,11 @@ export function AdminDashboardPage() {
         </div>
       )}
 
+      {/* ORDERS MANAGEMENT */}
+      {tab === 'orders' && <AdminOrdersManager onOrderUpdated={refetchOv} />}
+
       {/* HONEST PLACEHOLDER TABS */}
-      {(tab === 'orders' || tab === 'customers' || tab === 'inventory') && (
+      {(tab === 'customers' || tab === 'inventory') && (
         <div className="bg-surface border border-sand p-10 text-center space-y-3">
           <Wrench className="w-8 h-8 text-gold mx-auto" />
           <h2 className="font-serif text-3xl capitalize">{tab} Management</h2>

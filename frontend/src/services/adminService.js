@@ -9,6 +9,22 @@ export const adminService = {
     const { data } = await api.get('/admin/products', { params });
     return { items: data.data, pagination: data.pagination };
   },
+  async getOrders(params = {}) {
+    const { data } = await api.get('/admin/orders', { params });
+    return { items: data.data, pagination: data.pagination };
+  },
+  async getOrder(id) {
+    const { data } = await api.get(`/admin/orders/${id}`);
+    return data.data;
+  },
+  async updateOrderStatus(id, orderStatus) {
+    const { data } = await api.patch(`/admin/orders/${id}/status`, { orderStatus });
+    return data.data;
+  },
+  async updateOrderPaymentStatus(id, payload) {
+    const { data } = await api.patch(`/admin/orders/${id}/payment-status`, payload);
+    return data.data;
+  },
   async uploadProductImage(file, onUploadProgress) {
     const formData = new FormData();
     formData.append('image', file);

@@ -12,6 +12,111 @@ const ORDER_INCLUDE = {
   },
 };
 
+const ADMIN_ORDER_SELECT = {
+  id: true,
+  userId: true,
+  addressId: true,
+  orderNumber: true,
+  subtotal: true,
+  shippingCost: true,
+  discount: true,
+  totalAmount: true,
+  orderStatus: true,
+  paymentStatus: true,
+  paymentMethod: true,
+  shippingAddress: true,
+  notes: true,
+  createdAt: true,
+  user: {
+    select: {
+      id: true,
+      name: true,
+      email: true,
+      phone: true,
+    },
+  },
+  items: {
+    orderBy: { id: 'asc' },
+  },
+  payments: {
+    orderBy: { createdAt: 'desc' },
+  },
+};
+
+const ALLOWED_ORDER_TRANSITIONS = {
+  PENDING: ['CONFIRMED', 'PROCESSING', 'CANCELLED'],
+  CONFIRMED: ['PROCESSING', 'SHIPPED', 'CANCELLED'],
+  PROCESSING: ['SHIPPED', 'CANCELLED'],
+  SHIPPED: ['DELIVERED'],
+  DELIVERED: [],
+  CANCELLED: [],
+};
+
+function getAllowedPaymentTransitions(order) {
+  const currentPayment = order?.paymentStatus;
+  const orderStatus = order?.orderStatus;
+  const method = String(order?.paymentMethod || 'COD').toUpperCase();
+
+  if (currentPayment === 'REFUNDED') return [];
+  if (currentPayment === 'PAID') return ['REFUNDED'];
+  if (orderStatus === 'CANCELLED') return [];
+  if (method !== 'COD') return [];
+  if (currentPayment === 'PENDING') return ['PAID', 'FAILED'];
+  if (currentPayment === 'FAILED') return ['PENDING'];
+  return [];
+}
+
+function formatAdminOrder(order) {
+  const items = Array.isArray(order.items) ? order.items : [];
+  const itemCount = items.reduce((sum, item) => sum + Number(item.quantity || 0), 0);
+  const { user, ...rest } = order;
+  return {
+    ...rest,
+    customer: user || null,
+    itemCount,
+    lineItemCount: items.length,
+    allowedOrderTransitions: ALLOWED_ORDER_TRANSITIONS[order.orderStatus] || [],
+    allowedPaymentTransitions: getAllowedPaymentTransitions(order),
+  };
+}
+
+/**
+ * Restores Product and ProductVariant inventory inside an active transaction
+ * once for an order being transitioned to CANCELLED.
+ */
+async function restoreOrderInventory(tx, items = []) {
+  const restoreByProduct = new Map();
+  const restoreByVariant = new Map();
+  for (const item of items) {
+    if (item.productId) {
+      restoreByProduct.set(
+        item.productId,
+        (restoreByProduct.get(item.productId) || 0) + item.quantity
+      );
+    }
+    if (item.variantId) {
+      restoreByVariant.set(
+        item.variantId,
+        (restoreByVariant.get(item.variantId) || 0) + item.quantity
+      );
+    }
+  }
+
+  for (const [productId, qty] of restoreByProduct.entries()) {
+    await tx.product.updateMany({
+      where: { id: productId },
+      data: { stock: { increment: qty } },
+    });
+  }
+
+  for (const [variantId, qty] of restoreByVariant.entries()) {
+    await tx.productVariant.updateMany({
+      where: { id: variantId },
+      data: { stock: { increment: qty } },
+    });
+  }
+}
+
 function generateOrderNumber() {
   const now = new Date();
   const datePart = `${now.getUTCFullYear()}${String(now.getUTCMonth() + 1).padStart(2, '0')}${String(
@@ -347,36 +452,7 @@ async function cancelUserOrder(userId, orderId) {
       );
     }
 
-    const restoreByProduct = new Map();
-    const restoreByVariant = new Map();
-    for (const item of existing.items) {
-      if (item.productId) {
-        restoreByProduct.set(
-          item.productId,
-          (restoreByProduct.get(item.productId) || 0) + item.quantity
-        );
-      }
-      if (item.variantId) {
-        restoreByVariant.set(
-          item.variantId,
-          (restoreByVariant.get(item.variantId) || 0) + item.quantity
-        );
-      }
-    }
-
-    for (const [productId, qty] of restoreByProduct.entries()) {
-      await tx.product.updateMany({
-        where: { id: productId },
-        data: { stock: { increment: qty } },
-      });
-    }
-
-    for (const [variantId, qty] of restoreByVariant.entries()) {
-      await tx.productVariant.updateMany({
-        where: { id: variantId },
-        data: { stock: { increment: qty } },
-      });
-    }
+    await restoreOrderInventory(tx, existing.items);
 
     return tx.order.findUnique({
       where: { id: orderId },
@@ -385,9 +461,272 @@ async function cancelUserOrder(userId, orderId) {
   });
 }
 
+function parseDateBoundary(value, endOfDay = false) {
+  const raw = String(value).trim();
+  const isDateOnly = /^\d{4}-\d{2}-\d{2}$/.test(raw);
+  const parsed = isDateOnly
+    ? new Date(`${raw}T${endOfDay ? '23:59:59.999' : '00:00:00.000'}Z`)
+    : new Date(raw);
+  return Number.isNaN(parsed.getTime()) ? null : parsed;
+}
+
+async function listAdminOrders(query = {}) {
+  const {
+    search,
+    orderStatus,
+    paymentStatus,
+    paymentMethod,
+    startDate,
+    endDate,
+    sort = 'newest',
+    page = 1,
+    limit = 15,
+  } = query;
+
+  const pageNum = Math.max(1, Number(page) || 1);
+  const take = Math.min(50, Math.max(1, Number(limit) || 15));
+  const skip = (pageNum - 1) * take;
+
+  const where = {};
+
+  if (orderStatus && String(orderStatus).trim()) {
+    where.orderStatus = String(orderStatus).trim().toUpperCase();
+  }
+  if (paymentStatus && String(paymentStatus).trim()) {
+    where.paymentStatus = String(paymentStatus).trim().toUpperCase();
+  }
+  if (paymentMethod && String(paymentMethod).trim()) {
+    where.paymentMethod = String(paymentMethod).trim().toUpperCase();
+  }
+
+  if ((startDate && String(startDate).trim()) || (endDate && String(endDate).trim())) {
+    const createdAt = {};
+    if (startDate && String(startDate).trim()) {
+      createdAt.gte = parseDateBoundary(startDate, false);
+    }
+    if (endDate && String(endDate).trim()) {
+      createdAt.lte = parseDateBoundary(endDate, true);
+    }
+    where.createdAt = createdAt;
+  }
+
+  if (search && String(search).trim()) {
+    const q = String(search).trim();
+    where.OR = [
+      { orderNumber: { contains: q, mode: 'insensitive' } },
+      { user: { name: { contains: q, mode: 'insensitive' } } },
+      { user: { email: { contains: q, mode: 'insensitive' } } },
+      { user: { phone: { contains: q, mode: 'insensitive' } } },
+    ];
+  }
+
+  let orderBy = { createdAt: 'desc' };
+  if (sort === 'oldest') orderBy = { createdAt: 'asc' };
+  if (sort === 'total_desc') orderBy = { totalAmount: 'desc' };
+  if (sort === 'total_asc') orderBy = { totalAmount: 'asc' };
+
+  const [orders, total] = await Promise.all([
+    prisma.order.findMany({
+      where,
+      select: ADMIN_ORDER_SELECT,
+      orderBy,
+      skip,
+      take,
+    }),
+    prisma.order.count({ where }),
+  ]);
+
+  return {
+    items: orders.map(formatAdminOrder),
+    pagination: {
+      page: pageNum,
+      limit: take,
+      total,
+      totalPages: Math.ceil(total / take) || 1,
+    },
+  };
+}
+
+async function getAdminOrder(identifier) {
+  const order = await prisma.order.findFirst({
+    where: {
+      OR: [{ id: identifier }, { orderNumber: identifier }],
+    },
+    select: ADMIN_ORDER_SELECT,
+  });
+  if (!order) {
+    throw new ApiError(404, 'Order not found.');
+  }
+  return formatAdminOrder(order);
+}
+
+async function updateAdminOrderStatus(identifier, rawNextStatus) {
+  const nextStatus = String(rawNextStatus || '').trim().toUpperCase();
+
+  return prisma.$transaction(async (tx) => {
+    const lookup = await tx.order.findFirst({
+      where: { OR: [{ id: identifier }, { orderNumber: identifier }] },
+      select: { id: true },
+    });
+    if (!lookup) {
+      throw new ApiError(404, 'Order not found.');
+    }
+
+    await tx.$queryRaw`SELECT id FROM "Order" WHERE "id" = ${lookup.id} FOR UPDATE`;
+
+    const current = await tx.order.findUnique({
+      where: { id: lookup.id },
+      select: {
+        id: true,
+        orderStatus: true,
+        items: true,
+      },
+    });
+    if (!current) {
+      throw new ApiError(404, 'Order not found.');
+    }
+
+    if (current.orderStatus === nextStatus) {
+      throw new ApiError(400, `Order is already marked as ${nextStatus}.`);
+    }
+
+    const allowedNext = ALLOWED_ORDER_TRANSITIONS[current.orderStatus] || [];
+    if (!allowedNext.includes(nextStatus)) {
+      throw new ApiError(
+        400,
+        `Cannot transition order status from ${current.orderStatus} to ${nextStatus}.`
+      );
+    }
+
+    const updatedCount = await tx.order.updateMany({
+      where: { id: current.id, orderStatus: current.orderStatus },
+      data: { orderStatus: nextStatus },
+    });
+    if (updatedCount.count !== 1) {
+      throw new ApiError(409, 'Order status changed concurrently. Please refresh and try again.');
+    }
+
+    // Restore stock exactly once only when transitioning into CANCELLED
+    if (nextStatus === 'CANCELLED') {
+      await restoreOrderInventory(tx, current.items);
+    }
+
+    const updated = await tx.order.findUnique({
+      where: { id: current.id },
+      select: ADMIN_ORDER_SELECT,
+    });
+    return formatAdminOrder(updated);
+  });
+}
+
+async function updateAdminOrderPaymentStatus(identifier, payload = {}) {
+  const nextPaymentStatus = String(payload.paymentStatus || '').trim().toUpperCase();
+  const transactionId =
+    payload.transactionId !== undefined && payload.transactionId !== null && String(payload.transactionId).trim()
+      ? String(payload.transactionId).trim()
+      : null;
+
+  try {
+    return await prisma.$transaction(async (tx) => {
+      const lookup = await tx.order.findFirst({
+        where: { OR: [{ id: identifier }, { orderNumber: identifier }] },
+        select: { id: true },
+      });
+      if (!lookup) {
+        throw new ApiError(404, 'Order not found.');
+      }
+
+      await tx.$queryRaw`SELECT id FROM "Order" WHERE "id" = ${lookup.id} FOR UPDATE`;
+
+      const current = await tx.order.findUnique({
+        where: { id: lookup.id },
+        select: {
+          id: true,
+          orderStatus: true,
+          paymentStatus: true,
+          paymentMethod: true,
+          totalAmount: true,
+          payments: { orderBy: { createdAt: 'desc' } },
+        },
+      });
+      if (!current) {
+        throw new ApiError(404, 'Order not found.');
+      }
+
+      if (current.paymentStatus === nextPaymentStatus) {
+        throw new ApiError(400, `Payment status is already ${nextPaymentStatus}.`);
+      }
+
+      if (String(current.paymentMethod || '').toUpperCase() !== 'COD' && nextPaymentStatus === 'PAID') {
+        throw new ApiError(
+          400,
+          'Online payments are currently disabled and cannot be manually marked as paid.'
+        );
+      }
+
+      if (current.orderStatus === 'CANCELLED' && current.paymentStatus === 'PENDING') {
+        throw new ApiError(400, 'Cannot mark an unpaid cancelled order as paid or failed.');
+      }
+
+      const allowedNext = getAllowedPaymentTransitions(current);
+      if (!allowedNext.includes(nextPaymentStatus)) {
+        throw new ApiError(
+          400,
+          `Cannot transition payment status from ${current.paymentStatus} to ${nextPaymentStatus}.`
+        );
+      }
+
+      await tx.order.update({
+        where: { id: current.id },
+        data: { paymentStatus: nextPaymentStatus },
+      });
+
+      if (current.payments.length > 0) {
+        await tx.payment.updateMany({
+          where: { orderId: current.id },
+          data: { status: nextPaymentStatus },
+        });
+        if (transactionId) {
+          await tx.payment.update({
+            where: { id: current.payments[0].id },
+            data: { transactionId },
+          });
+        }
+      } else {
+        await tx.payment.create({
+          data: {
+            orderId: current.id,
+            paymentMethod: current.paymentMethod || 'COD',
+            amount: current.totalAmount,
+            status: nextPaymentStatus,
+            transactionId,
+          },
+        });
+      }
+
+      const updated = await tx.order.findUnique({
+        where: { id: current.id },
+        select: ADMIN_ORDER_SELECT,
+      });
+      return formatAdminOrder(updated);
+    });
+  } catch (err) {
+    if (err?.code === 'P2002') {
+      throw new ApiError(409, 'Transaction reference ID is already linked to another payment.');
+    }
+    throw err;
+  }
+}
+
 module.exports = {
   createOrderFromCart,
   listUserOrders,
   getUserOrder,
   cancelUserOrder,
+  listAdminOrders,
+  getAdminOrder,
+  updateAdminOrderStatus,
+  updateAdminOrderPaymentStatus,
+  ALLOWED_ORDER_TRANSITIONS,
+  getAllowedPaymentTransitions,
 };
