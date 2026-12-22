@@ -3,6 +3,7 @@ const prisma = require('../config/prisma');
 const productService = require('../services/productService');
 const orderService = require('../services/orderService');
 const inventoryService = require('../services/inventoryService');
+const customerService = require('../services/customerService');
 const { uploadProductImageBuffer, deleteCloudinaryAssets } = require('../services/uploadService');
 
 const getOverview = asyncHandler(async (_req, res) => {
@@ -115,6 +116,34 @@ const adjustAdminInventory = asyncHandler(async (req, res) => {
   });
 });
 
+const getAdminCustomers = asyncHandler(async (req, res) => {
+  const result = await customerService.listAdminCustomers(req.query);
+  res.status(200).json({
+    success: true,
+    data: result.items,
+    summary: result.summary,
+    pagination: result.pagination,
+  });
+});
+
+const getAdminCustomerById = asyncHandler(async (req, res) => {
+  const result = await customerService.getAdminCustomer(req.params.id);
+  res.status(200).json({
+    success: true,
+    data: result,
+  });
+});
+
+const updateAdminCustomerStatus = asyncHandler(async (req, res) => {
+  const result = await customerService.updateCustomerStatus(req.params.id, req.body, req.user);
+  const label = result.customer.isActive ? 'activated' : 'deactivated';
+  res.status(200).json({
+    success: true,
+    message: `Customer account ${result.customer.email} has been ${label}.`,
+    data: result,
+  });
+});
+
 const uploadProductImage = asyncHandler(async (req, res) => {
   const asset = await uploadProductImageBuffer(req.file);
   res.status(201).json({
@@ -145,6 +174,9 @@ module.exports = {
   getAdminInventoryHistory,
   getAdminInventoryItem,
   adjustAdminInventory,
+  getAdminCustomers,
+  getAdminCustomerById,
+  updateAdminCustomerStatus,
   uploadProductImage,
   cleanupProductUploads,
 };

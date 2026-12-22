@@ -9,7 +9,6 @@ import {
   ShoppingCart,
   Trash2,
   Users,
-  Wrench,
 } from 'lucide-react';
 import { useFetch } from '../hooks/useFetch';
 import { adminService } from '../services/adminService';
@@ -21,6 +20,7 @@ import { ErrorMessage } from '../components/ErrorMessage';
 import { AdminProductForm } from '../components/AdminProductForm';
 import { AdminOrdersManager } from '../components/AdminOrdersManager';
 import { AdminInventoryManager } from '../components/AdminInventoryManager';
+import { AdminCustomersManager } from '../components/AdminCustomersManager';
 
 const TABS = [
   { id: 'overview', label: 'Overview', icon: LayoutDashboard },
@@ -347,16 +347,8 @@ export function AdminDashboardPage() {
       {/* INVENTORY MANAGEMENT */}
       {tab === 'inventory' && <AdminInventoryManager onInventoryUpdated={refetchOv} />}
 
-      {/* HONEST PLACEHOLDER TABS */}
-      {tab === 'customers' && (
-        <div className="bg-surface border border-sand p-10 text-center space-y-3">
-          <Wrench className="w-8 h-8 text-gold mx-auto" />
-          <h2 className="font-serif text-3xl capitalize">{tab} Management</h2>
-          <p className="text-sm text-muted max-w-lg mx-auto">
-            The backend route group <code>/api/admin/{tab}</code> is protected by <code>ADMIN</code> authorization and intentionally returns <strong>HTTP 501 Not Implemented</strong> until the next phase.
-          </p>
-        </div>
-      )}
+      {/* CUSTOMERS MANAGEMENT */}
+      {tab === 'customers' && <AdminCustomersManager onCustomerUpdated={refetchOv} />}
     </div>
   );
 }

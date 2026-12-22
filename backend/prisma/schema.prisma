@@ -52,14 +52,16 @@ enum InventoryMovementType {
 // ==========================================
 
 model User {
-  id        String   @id @default(uuid())
-  name      String
-  email     String   @unique
-  password  String
-  phone     String?
-  role      Role     @default(CUSTOMER)
-  createdAt DateTime @default(now())
-  updatedAt DateTime @updatedAt
+  id          String    @id @default(uuid())
+  name        String
+  email       String    @unique
+  password    String
+  phone       String?
+  role        Role      @default(CUSTOMER)
+  isActive    Boolean   @default(true)
+  lastLoginAt DateTime?
+  createdAt   DateTime  @default(now())
+  updatedAt   DateTime  @updatedAt
 
   addresses          Address[]
   cart               Cart?
@@ -69,6 +71,7 @@ model User {
 
   @@index([role])
   @@index([email])
+  @@index([isActive])
 }
 
 model Category {

@@ -14,6 +14,7 @@ const getOrder = asyncHandler(async (req, res) => {
 const createOrder = asyncHandler(async (req, res) => {
   const { order, replayed } = await orderService.createOrderFromCart(req.user.id, req.body, {
     headerKey: req.get('idempotency-key'),
+    actor: req.user,
   });
   res.status(replayed ? 200 : 201).json({
     success: true,

@@ -2,6 +2,7 @@ const ApiError = require('../utils/ApiError');
 const asyncHandler = require('../utils/asyncHandler');
 const { verifyToken } = require('../utils/jwt');
 const prisma = require('../config/prisma');
+const { isUserLifecycleColumnsReady } = require('../utils/userLifecycle');
 
 const authenticate = asyncHandler(async (req, _res, next) => {
   const authHeader = req.headers.authorization;
@@ -17,16 +18,38 @@ const authenticate = asyncHandler(async (req, _res, next) => {
     throw new ApiError(401, 'Invalid or expired authentication token.');
   }
 
+  const columnsReady = await isUserLifecycleColumnsReady(prisma);
   const user = await prisma.user.findUnique({
     where: { id: decoded.id },
-    select: { id: true, name: true, email: true, phone: true, role: true, createdAt: true },
+    select: {
+      id: true,
+      name: true,
+      email: true,
+      phone: true,
+      role: true,
+      createdAt: true,
+      ...(columnsReady ? { isActive: true, lastLoginAt: true } : {}),
+    },
   });
 
   if (!user) {
     throw new ApiError(401, 'User account no longer exists.');
   }
 
-  req.user = user;
+  if (columnsReady && user.isActive === false) {
+    throw new ApiError(403, 'Your account has been deactivated. Access denied.');
+  }
+
+  req.user = {
+    id: user.id,
+    name: user.name,
+    email: user.email,
+    phone: user.phone,
+    role: user.role,
+    isActive: user.isActive !== undefined ? Boolean(user.isActive) : true,
+    lastLoginAt: user.lastLoginAt || null,
+    createdAt: user.createdAt,
+  };
   next();
 });
 

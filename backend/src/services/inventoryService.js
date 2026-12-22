@@ -70,23 +70,42 @@ let neonHistoryTableConfirmed = false;
  * without aborting the enclosing transaction if the migration is pending.
  */
 async function isInventoryHistoryTableReady(db = prisma) {
-  if (db === prisma && neonHistoryTableConfirmed) return true;
   if (typeof db?.$queryRaw !== 'function') {
     return Boolean(db?.inventoryMovement && typeof db.inventoryMovement.create === 'function');
   }
+  if (neonHistoryTableConfirmed) return true;
 
   try {
     const rows = await db.$queryRaw`
       SELECT to_regclass('public."InventoryMovement"') IS NOT NULL AS "exists"
     `;
     const exists = Boolean(rows?.[0]?.exists);
-    if (exists && db === prisma) {
+    if (exists) {
       neonHistoryTableConfirmed = true;
     }
     return exists;
   } catch {
     return false;
   }
+}
+
+function buildInventoryMovementData(payload) {
+  return {
+    productId: payload.productId || null,
+    variantId: payload.variantId || null,
+    orderId: payload.orderId || null,
+    performedById: payload.performedById || null,
+    productName: String(payload.productName),
+    sku: String(payload.sku),
+    variantLabel: payload.variantLabel ? String(payload.variantLabel) : null,
+    performedByName: payload.performedByName ? String(payload.performedByName) : null,
+    performedByEmail: payload.performedByEmail ? String(payload.performedByEmail) : null,
+    movementType: payload.movementType,
+    previousStock: Number(payload.previousStock),
+    newStock: Number(payload.newStock),
+    quantityDelta: Number(payload.quantityDelta),
+    reason: String(payload.reason).trim(),
+  };
 }
 
 /**
@@ -100,25 +119,35 @@ async function recordInventoryMovement(tx, payload) {
   }
 
   const movement = await tx.inventoryMovement.create({
-    data: {
-      productId: payload.productId || null,
-      variantId: payload.variantId || null,
-      orderId: payload.orderId || null,
-      performedById: payload.performedById || null,
-      productName: String(payload.productName),
-      sku: String(payload.sku),
-      variantLabel: payload.variantLabel ? String(payload.variantLabel) : null,
-      performedByName: payload.performedByName ? String(payload.performedByName) : null,
-      performedByEmail: payload.performedByEmail ? String(payload.performedByEmail) : null,
-      movementType: payload.movementType,
-      previousStock: Number(payload.previousStock),
-      newStock: Number(payload.newStock),
-      quantityDelta: Number(payload.quantityDelta),
-      reason: String(payload.reason).trim(),
-    },
+    data: buildInventoryMovementData(payload),
   });
 
   return { recorded: true, movement };
+}
+
+/**
+ * Records multiple InventoryMovement rows in a single batch query when supported,
+ * falling back to individual creates when running against mock transaction clients.
+ */
+async function recordInventoryMovementsBatch(tx, payloads = []) {
+  if (!Array.isArray(payloads) || payloads.length === 0) {
+    return { recorded: true, count: 0 };
+  }
+  const ready = await isInventoryHistoryTableReady(tx);
+  if (!ready || !tx?.inventoryMovement) {
+    return { recorded: false, count: 0 };
+  }
+
+  const rows = payloads.map(buildInventoryMovementData);
+  if (rows.length > 1 && typeof tx.inventoryMovement.createMany === 'function') {
+    const result = await tx.inventoryMovement.createMany({ data: rows });
+    return { recorded: true, count: Number(result?.count ?? rows.length) };
+  }
+
+  for (const data of rows) {
+    await tx.inventoryMovement.create({ data });
+  }
+  return { recorded: true, count: rows.length };
 }
 
 function computeAdjustedStock(previousStock, adjustmentType, quantity) {
@@ -483,6 +512,7 @@ module.exports = {
   getStockStatus,
   isInventoryHistoryTableReady,
   recordInventoryMovement,
+  recordInventoryMovementsBatch,
   computeAdjustedStock,
   listAdminInventory,
   getAdminInventoryItem,

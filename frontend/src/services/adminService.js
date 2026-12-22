@@ -55,4 +55,16 @@ export const adminService = {
     const { data } = await api.patch(`/admin/inventory/${id}/adjust`, payload);
     return data;
   },
+  async getCustomers(params = {}) {
+    const { data } = await api.get('/admin/customers', { params });
+    return data;
+  },
+  async getCustomer(id) {
+    const { data } = await api.get(`/admin/customers/${id}`);
+    return data.data;
+  },
+  async updateCustomerStatus(id, payload) {
+    const { data } = await api.patch(`/admin/customers/${id}/status`, payload);
+    return data;
+  },
 };

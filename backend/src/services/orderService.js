@@ -2,7 +2,15 @@ const crypto = require('crypto');
 const prisma = require('../config/prisma');
 const ApiError = require('../utils/ApiError');
 const { computeUnitPricing, computeShippingCost, roundCurrency } = require('../utils/pricing');
-const { isInventoryHistoryTableReady, recordInventoryMovement } = require('./inventoryService');
+const {
+  isInventoryHistoryTableReady,
+  recordInventoryMovementsBatch,
+} = require('./inventoryService');
+
+const CHECKOUT_TX_OPTIONS = {
+  maxWait: 15000,
+  timeout: 45000,
+};
 
 const ORDER_INCLUDE = {
   items: {
@@ -88,47 +96,97 @@ function formatAdminOrder(order) {
 async function restoreOrderInventory(tx, items = [], meta = {}) {
   const restoreByProduct = new Map();
   const restoreByVariant = new Map();
+  const productFallbackMeta = new Map();
+  const variantFallbackMeta = new Map();
+
   for (const item of items) {
     if (item.productId) {
       restoreByProduct.set(
         item.productId,
         (restoreByProduct.get(item.productId) || 0) + item.quantity
       );
+      if (!productFallbackMeta.has(item.productId)) {
+        productFallbackMeta.set(item.productId, {
+          name: item.productName || 'Product',
+          sku: item.sku || 'UNKNOWN',
+        });
+      }
     }
     if (item.variantId) {
       restoreByVariant.set(
         item.variantId,
         (restoreByVariant.get(item.variantId) || 0) + item.quantity
       );
+      if (!variantFallbackMeta.has(item.variantId)) {
+        variantFallbackMeta.set(item.variantId, {
+          productId: item.productId || null,
+          productName: item.productName || 'Product Variant',
+          sku: item.sku || 'UNKNOWN',
+          variantLabel:
+            item.variantName && item.variantValue
+              ? `${item.variantName}: ${item.variantValue}`
+              : null,
+        });
+      }
     }
   }
 
+  const canReturnProducts = typeof tx.product?.updateManyAndReturn === 'function';
+  const canReturnVariants = typeof tx.productVariant?.updateManyAndReturn === 'function';
+  const updatedProductSnapshots = new Map();
+  const updatedVariantSnapshots = new Map();
+
   for (const [productId, qty] of restoreByProduct.entries()) {
-    await tx.product.updateMany({
-      where: { id: productId },
-      data: { stock: { increment: qty } },
-    });
+    if (canReturnProducts) {
+      const rows = await tx.product.updateManyAndReturn({
+        where: { id: productId },
+        data: { stock: { increment: qty } },
+        select: { id: true, name: true, sku: true, stock: true },
+      });
+      if (rows[0]) {
+        updatedProductSnapshots.set(productId, rows[0]);
+      }
+    } else {
+      await tx.product.updateMany({
+        where: { id: productId },
+        data: { stock: { increment: qty } },
+      });
+    }
   }
 
   for (const [variantId, qty] of restoreByVariant.entries()) {
-    await tx.productVariant.updateMany({
-      where: { id: variantId },
-      data: { stock: { increment: qty } },
-    });
+    if (canReturnVariants) {
+      const rows = await tx.productVariant.updateManyAndReturn({
+        where: { id: variantId },
+        data: { stock: { increment: qty } },
+        select: { id: true, productId: true, name: true, value: true, stock: true },
+      });
+      if (rows[0]) {
+        updatedVariantSnapshots.set(variantId, rows[0]);
+      }
+    } else {
+      await tx.productVariant.updateMany({
+        where: { id: variantId },
+        data: { stock: { increment: qty } },
+      });
+    }
   }
 
   if (await isInventoryHistoryTableReady(tx)) {
     const reason =
       meta.reason || `Order cancelled (${meta.orderNumber || meta.orderId || 'Order'})`;
+    const movementPayloads = [];
 
     for (const [productId, qty] of restoreByProduct.entries()) {
-      const prod = await tx.product.findUnique({
-        where: { id: productId },
-        select: { id: true, name: true, sku: true, stock: true },
-      });
+      const prod =
+        updatedProductSnapshots.get(productId) ||
+        (await tx.product.findUnique({
+          where: { id: productId },
+          select: { id: true, name: true, sku: true, stock: true },
+        }));
       if (prod) {
         const newStock = Number(prod.stock);
-        await recordInventoryMovement(tx, {
+        movementPayloads.push({
           productId: prod.id,
           variantId: null,
           orderId: meta.orderId || null,
@@ -148,26 +206,34 @@ async function restoreOrderInventory(tx, items = [], meta = {}) {
     }
 
     for (const [variantId, qty] of restoreByVariant.entries()) {
-      const variant = await tx.productVariant.findUnique({
-        where: { id: variantId },
-        select: {
-          id: true,
-          productId: true,
-          name: true,
-          value: true,
-          stock: true,
-          product: { select: { name: true, sku: true } },
-        },
-      });
+      const returnedVariant = updatedVariantSnapshots.get(variantId);
+      const variant =
+        returnedVariant ||
+        (await tx.productVariant.findUnique({
+          where: { id: variantId },
+          select: {
+            id: true,
+            productId: true,
+            name: true,
+            value: true,
+            stock: true,
+            product: { select: { name: true, sku: true } },
+          },
+        }));
       if (variant) {
         const newStock = Number(variant.stock);
-        await recordInventoryMovement(tx, {
+        const parentProd =
+          updatedProductSnapshots.get(variant.productId) ||
+          variant.product ||
+          productFallbackMeta.get(variant.productId) ||
+          variantFallbackMeta.get(variantId);
+        movementPayloads.push({
           productId: variant.productId,
           variantId: variant.id,
           orderId: meta.orderId || null,
           performedById: meta.performedById || null,
-          productName: variant.product?.name || 'Product Variant',
-          sku: variant.product?.sku || 'UNKNOWN',
+          productName: parentProd?.name || 'Product Variant',
+          sku: parentProd?.sku || 'UNKNOWN',
           variantLabel: `${variant.name}: ${variant.value}`,
           performedByName: meta.performedByName || null,
           performedByEmail: meta.performedByEmail || null,
@@ -179,6 +245,8 @@ async function restoreOrderInventory(tx, items = [], meta = {}) {
         });
       }
     }
+
+    await recordInventoryMovementsBatch(tx, movementPayloads);
   }
 }
 
@@ -242,12 +310,16 @@ async function createOrderFromCart(userId, data, options = {}) {
 
   const idempotencyKey = normalizeIdempotencyKey(data, options);
 
+  // Warm schema-readiness cache outside the locked transaction (no-op once confirmed)
+  await isInventoryHistoryTableReady(prisma);
+  const resolvedActor = options?.actor || null;
+
   try {
     return await prisma.$transaction(async (tx) => {
       // 1. Serialize concurrent checkouts for the same user by locking their Cart row
       await tx.$queryRaw`SELECT id FROM "Cart" WHERE "userId" = ${userId} FOR UPDATE`;
 
-      // 2. Return any existing order matching this customer's idempotency key before reading cart
+      // 2. Re-check idempotency key inside the Cart-locked transaction to catch simultaneous races
       if (idempotencyKey) {
         const existingOrder = await tx.order.findUnique({
           where: {
@@ -286,7 +358,7 @@ async function createOrderFromCart(userId, data, options = {}) {
       throw new ApiError(400, 'Your shopping cart is empty.');
     }
 
-    // 3. Resolve delivery address strictly owned by current user
+    // 4. Resolve delivery address strictly owned by current user
     let address = null;
     if (data.addressId) {
       address = await tx.address.findFirst({
@@ -296,8 +368,9 @@ async function createOrderFromCart(userId, data, options = {}) {
         throw new ApiError(404, 'Selected delivery address was not found.');
       }
     } else if (data.address) {
-      const existingCount = await tx.address.count({ where: { userId, isArchived: false } });
-      const makeDefault = Boolean(data.address.isDefault) || existingCount === 0;
+      const makeDefault =
+        Boolean(data.address.isDefault) ||
+        (await tx.address.count({ where: { userId, isArchived: false } })) === 0;
       if (makeDefault) {
         await tx.address.updateMany({
           where: { userId, isArchived: false, isDefault: true },
@@ -322,7 +395,7 @@ async function createOrderFromCart(userId, data, options = {}) {
       throw new ApiError(400, 'Please select or enter a delivery address.');
     }
 
-    // 4. Aggregate total requested quantities per Product and per ProductVariant
+    // 5. Aggregate total requested quantities per Product and per ProductVariant
     const productRequirements = new Map();
     const variantRequirements = new Map();
     const preparedOrderItems = [];
@@ -348,21 +421,27 @@ async function createOrderFromCart(userId, data, options = {}) {
 
       const prevProd = productRequirements.get(product.id) || {
         name: product.name,
+        sku: product.sku,
         qty: 0,
       };
       productRequirements.set(product.id, {
         name: product.name,
+        sku: product.sku,
         qty: prevProd.qty + item.quantity,
       });
 
       if (variant) {
         const prevVar = variantRequirements.get(variant.id) || {
           productId: product.id,
+          productName: product.name,
+          sku: product.sku,
           label: `${product.name} (${variant.name}: ${variant.value})`,
           qty: 0,
         };
         variantRequirements.set(variant.id, {
           productId: product.id,
+          productName: product.name,
+          sku: product.sku,
           label: prevVar.label,
           qty: prevVar.qty + item.quantity,
         });
@@ -388,34 +467,69 @@ async function createOrderFromCart(userId, data, options = {}) {
       });
     }
 
-    // 5. Perform one atomic conditional stock decrement per distinct Product and Variant
+    // 6. Perform one atomic conditional stock decrement per distinct Product and Variant
+    const canReturnProducts = typeof tx.product?.updateManyAndReturn === 'function';
+    const canReturnVariants = typeof tx.productVariant?.updateManyAndReturn === 'function';
+    const updatedProductSnapshots = new Map();
+    const updatedVariantSnapshots = new Map();
+
     for (const [productId, reqInfo] of productRequirements.entries()) {
-      const decremented = await tx.product.updateMany({
-        where: { id: productId, isActive: true, stock: { gte: reqInfo.qty } },
-        data: { stock: { decrement: reqInfo.qty } },
-      });
-      if (decremented.count !== 1) {
-        throw new ApiError(
-          409,
-          `Insufficient stock for "${reqInfo.name}". Please review your cart quantities.`
-        );
+      if (canReturnProducts) {
+        const rows = await tx.product.updateManyAndReturn({
+          where: { id: productId, isActive: true, stock: { gte: reqInfo.qty } },
+          data: { stock: { decrement: reqInfo.qty } },
+          select: { id: true, name: true, sku: true, stock: true },
+        });
+        if (rows.length !== 1) {
+          throw new ApiError(
+            409,
+            `Insufficient stock for "${reqInfo.name}". Please review your cart quantities.`
+          );
+        }
+        updatedProductSnapshots.set(productId, rows[0]);
+      } else {
+        const decremented = await tx.product.updateMany({
+          where: { id: productId, isActive: true, stock: { gte: reqInfo.qty } },
+          data: { stock: { decrement: reqInfo.qty } },
+        });
+        if (decremented.count !== 1) {
+          throw new ApiError(
+            409,
+            `Insufficient stock for "${reqInfo.name}". Please review your cart quantities.`
+          );
+        }
       }
     }
 
     for (const [variantId, reqVar] of variantRequirements.entries()) {
-      const decrementedVar = await tx.productVariant.updateMany({
-        where: { id: variantId, productId: reqVar.productId, stock: { gte: reqVar.qty } },
-        data: { stock: { decrement: reqVar.qty } },
-      });
-      if (decrementedVar.count !== 1) {
-        throw new ApiError(
-          409,
-          `Insufficient stock for "${reqVar.label}". Please review your cart quantities.`
-        );
+      if (canReturnVariants) {
+        const rows = await tx.productVariant.updateManyAndReturn({
+          where: { id: variantId, productId: reqVar.productId, stock: { gte: reqVar.qty } },
+          data: { stock: { decrement: reqVar.qty } },
+          select: { id: true, productId: true, name: true, value: true, stock: true },
+        });
+        if (rows.length !== 1) {
+          throw new ApiError(
+            409,
+            `Insufficient stock for "${reqVar.label}". Please review your cart quantities.`
+          );
+        }
+        updatedVariantSnapshots.set(variantId, rows[0]);
+      } else {
+        const decrementedVar = await tx.productVariant.updateMany({
+          where: { id: variantId, productId: reqVar.productId, stock: { gte: reqVar.qty } },
+          data: { stock: { decrement: reqVar.qty } },
+        });
+        if (decrementedVar.count !== 1) {
+          throw new ApiError(
+            409,
+            `Insufficient stock for "${reqVar.label}". Please review your cart quantities.`
+          );
+        }
       }
     }
 
-    // 6. Authoritative server totals & immutable snapshots
+    // 7. Authoritative server totals & immutable snapshots
     const shippingCost = computeShippingCost(subtotal);
     const discount = 0;
     const totalAmount = roundCurrency(subtotal + shippingCost - discount);
@@ -449,25 +563,29 @@ async function createOrderFromCart(userId, data, options = {}) {
       include: ORDER_INCLUDE,
     });
 
-    // 7. Record inventory movement history if table exists, then clear cart items
+    // 8. Record inventory movement history in batch if table exists, then clear cart items
     if (await isInventoryHistoryTableReady(tx)) {
       const customer =
-        typeof tx.user?.findUnique === 'function'
+        resolvedActor ||
+        (typeof tx.user?.findUnique === 'function'
           ? await tx.user.findUnique({
               where: { id: userId },
               select: { id: true, name: true, email: true },
             })
-          : null;
+          : null);
       const reason = `Order placed (${order.orderNumber})`;
+      const movementPayloads = [];
 
       for (const [productId, reqInfo] of productRequirements.entries()) {
-        const prod = await tx.product.findUnique({
-          where: { id: productId },
-          select: { id: true, name: true, sku: true, stock: true },
-        });
+        const prod =
+          updatedProductSnapshots.get(productId) ||
+          (await tx.product.findUnique({
+            where: { id: productId },
+            select: { id: true, name: true, sku: true, stock: true },
+          }));
         if (prod) {
           const newStock = Number(prod.stock);
-          await recordInventoryMovement(tx, {
+          movementPayloads.push({
             productId: prod.id,
             variantId: null,
             orderId: order.id,
@@ -487,26 +605,30 @@ async function createOrderFromCart(userId, data, options = {}) {
       }
 
       for (const [variantId, reqVar] of variantRequirements.entries()) {
-        const variant = await tx.productVariant.findUnique({
-          where: { id: variantId },
-          select: {
-            id: true,
-            productId: true,
-            name: true,
-            value: true,
-            stock: true,
-            product: { select: { name: true, sku: true } },
-          },
-        });
+        const returnedVariant = updatedVariantSnapshots.get(variantId);
+        const variant =
+          returnedVariant ||
+          (await tx.productVariant.findUnique({
+            where: { id: variantId },
+            select: {
+              id: true,
+              productId: true,
+              name: true,
+              value: true,
+              stock: true,
+              product: { select: { name: true, sku: true } },
+            },
+          }));
         if (variant) {
           const newStock = Number(variant.stock);
-          await recordInventoryMovement(tx, {
+          const parentProd = updatedProductSnapshots.get(variant.productId) || variant.product;
+          movementPayloads.push({
             productId: variant.productId,
             variantId: variant.id,
             orderId: order.id,
             performedById: userId,
-            productName: variant.product?.name || reqVar.label || 'Product Variant',
-            sku: variant.product?.sku || 'UNKNOWN',
+            productName: parentProd?.name || reqVar.productName || 'Product Variant',
+            sku: parentProd?.sku || reqVar.sku || 'UNKNOWN',
             variantLabel: `${variant.name}: ${variant.value}`,
             performedByName: customer?.name || null,
             performedByEmail: customer?.email || null,
@@ -518,13 +640,15 @@ async function createOrderFromCart(userId, data, options = {}) {
           });
         }
       }
+
+      await recordInventoryMovementsBatch(tx, movementPayloads);
     }
 
     // Customization records and uploaded photos remain preserved
     await tx.cartItem.deleteMany({ where: { cartId: cart.id } });
 
     return { order, replayed: false };
-    });
+    }, CHECKOUT_TX_OPTIONS);
   } catch (err) {
     // Defensive fallback if simultaneous transactions ever hit the DB unique constraint
     if (idempotencyKey && err?.code === 'P2002') {
@@ -568,6 +692,8 @@ async function getUserOrder(userId, identifier) {
  * Cancels a user's PENDING order atomically and restores Product & Variant stock once.
  */
 async function cancelUserOrder(userId, orderId) {
+  await isInventoryHistoryTableReady(prisma);
+
   return prisma.$transaction(async (tx) => {
     const existing = await tx.order.findFirst({
       where: { id: orderId, userId },
@@ -708,6 +834,9 @@ async function getAdminOrder(identifier) {
 
 async function updateAdminOrderStatus(identifier, rawNextStatus, actor = null) {
   const nextStatus = String(rawNextStatus || '').trim().toUpperCase();
+  if (nextStatus === 'CANCELLED') {
+    await isInventoryHistoryTableReady(prisma);
+  }
 
   return prisma.$transaction(async (tx) => {
     const lookup = await tx.order.findFirst({
