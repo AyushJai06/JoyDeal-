@@ -2,6 +2,7 @@ const asyncHandler = require('../utils/asyncHandler');
 const prisma = require('../config/prisma');
 const productService = require('../services/productService');
 const orderService = require('../services/orderService');
+const inventoryService = require('../services/inventoryService');
 const { uploadProductImageBuffer, deleteCloudinaryAssets } = require('../services/uploadService');
 
 const getOverview = asyncHandler(async (_req, res) => {
@@ -60,7 +61,7 @@ const getAdminOrderById = asyncHandler(async (req, res) => {
 });
 
 const updateAdminOrderStatus = asyncHandler(async (req, res) => {
-  const order = await orderService.updateAdminOrderStatus(req.params.id, req.body.orderStatus);
+  const order = await orderService.updateAdminOrderStatus(req.params.id, req.body.orderStatus, req.user);
   res.status(200).json({
     success: true,
     message: `Order ${order.orderNumber} updated to ${order.orderStatus}.`,
@@ -74,6 +75,43 @@ const updateAdminOrderPaymentStatus = asyncHandler(async (req, res) => {
     success: true,
     message: `Payment status for ${order.orderNumber} updated to ${order.paymentStatus}.`,
     data: order,
+  });
+});
+
+const getAdminInventory = asyncHandler(async (req, res) => {
+  const result = await inventoryService.listAdminInventory(req.query);
+  res.status(200).json({
+    success: true,
+    data: result.items,
+    summary: result.summary,
+    pagination: result.pagination,
+  });
+});
+
+const getAdminInventoryHistory = asyncHandler(async (req, res) => {
+  const result = await inventoryService.listInventoryHistory(req.query);
+  res.status(200).json({
+    success: true,
+    data: result.items,
+    historyTableReady: result.historyTableReady,
+    pagination: result.pagination,
+  });
+});
+
+const getAdminInventoryItem = asyncHandler(async (req, res) => {
+  const result = await inventoryService.getAdminInventoryItem(req.params.id);
+  res.status(200).json({
+    success: true,
+    data: result,
+  });
+});
+
+const adjustAdminInventory = asyncHandler(async (req, res) => {
+  const result = await inventoryService.adjustInventoryStock(req.params.id, req.body, req.user);
+  res.status(200).json({
+    success: true,
+    message: 'Inventory stock updated successfully.',
+    data: result,
   });
 });
 
@@ -103,6 +141,10 @@ module.exports = {
   getAdminOrderById,
   updateAdminOrderStatus,
   updateAdminOrderPaymentStatus,
+  getAdminInventory,
+  getAdminInventoryHistory,
+  getAdminInventoryItem,
+  adjustAdminInventory,
   uploadProductImage,
   cleanupProductUploads,
 };

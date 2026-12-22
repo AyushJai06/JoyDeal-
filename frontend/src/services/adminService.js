@@ -39,4 +39,20 @@ export const adminService = {
     const { data } = await api.post('/admin/uploads/cleanup', { publicIds });
     return data.data;
   },
+  async getInventory(params = {}) {
+    const { data } = await api.get('/admin/inventory', { params });
+    return data;
+  },
+  async getInventoryHistory(params = {}) {
+    const { data } = await api.get('/admin/inventory/history', { params });
+    return data;
+  },
+  async getInventoryItem(id) {
+    const { data } = await api.get(`/admin/inventory/${id}`);
+    return data.data;
+  },
+  async adjustInventory(id, payload) {
+    const { data } = await api.patch(`/admin/inventory/${id}/adjust`, payload);
+    return data;
+  },
 };

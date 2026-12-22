@@ -20,6 +20,7 @@ import { LoadingSpinner } from '../components/LoadingSpinner';
 import { ErrorMessage } from '../components/ErrorMessage';
 import { AdminProductForm } from '../components/AdminProductForm';
 import { AdminOrdersManager } from '../components/AdminOrdersManager';
+import { AdminInventoryManager } from '../components/AdminInventoryManager';
 
 const TABS = [
   { id: 'overview', label: 'Overview', icon: LayoutDashboard },
@@ -343,8 +344,11 @@ export function AdminDashboardPage() {
       {/* ORDERS MANAGEMENT */}
       {tab === 'orders' && <AdminOrdersManager onOrderUpdated={refetchOv} />}
 
+      {/* INVENTORY MANAGEMENT */}
+      {tab === 'inventory' && <AdminInventoryManager onInventoryUpdated={refetchOv} />}
+
       {/* HONEST PLACEHOLDER TABS */}
-      {(tab === 'customers' || tab === 'inventory') && (
+      {tab === 'customers' && (
         <div className="bg-surface border border-sand p-10 text-center space-y-3">
           <Wrench className="w-8 h-8 text-gold mx-auto" />
           <h2 className="font-serif text-3xl capitalize">{tab} Management</h2>

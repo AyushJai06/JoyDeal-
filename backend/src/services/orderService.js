@@ -2,6 +2,7 @@ const crypto = require('crypto');
 const prisma = require('../config/prisma');
 const ApiError = require('../utils/ApiError');
 const { computeUnitPricing, computeShippingCost, roundCurrency } = require('../utils/pricing');
+const { isInventoryHistoryTableReady, recordInventoryMovement } = require('./inventoryService');
 
 const ORDER_INCLUDE = {
   items: {
@@ -84,7 +85,7 @@ function formatAdminOrder(order) {
  * Restores Product and ProductVariant inventory inside an active transaction
  * once for an order being transitioned to CANCELLED.
  */
-async function restoreOrderInventory(tx, items = []) {
+async function restoreOrderInventory(tx, items = [], meta = {}) {
   const restoreByProduct = new Map();
   const restoreByVariant = new Map();
   for (const item of items) {
@@ -114,6 +115,70 @@ async function restoreOrderInventory(tx, items = []) {
       where: { id: variantId },
       data: { stock: { increment: qty } },
     });
+  }
+
+  if (await isInventoryHistoryTableReady(tx)) {
+    const reason =
+      meta.reason || `Order cancelled (${meta.orderNumber || meta.orderId || 'Order'})`;
+
+    for (const [productId, qty] of restoreByProduct.entries()) {
+      const prod = await tx.product.findUnique({
+        where: { id: productId },
+        select: { id: true, name: true, sku: true, stock: true },
+      });
+      if (prod) {
+        const newStock = Number(prod.stock);
+        await recordInventoryMovement(tx, {
+          productId: prod.id,
+          variantId: null,
+          orderId: meta.orderId || null,
+          performedById: meta.performedById || null,
+          productName: prod.name,
+          sku: prod.sku,
+          variantLabel: null,
+          performedByName: meta.performedByName || null,
+          performedByEmail: meta.performedByEmail || null,
+          movementType: 'ORDER_RESTORE',
+          previousStock: newStock - qty,
+          newStock,
+          quantityDelta: qty,
+          reason,
+        });
+      }
+    }
+
+    for (const [variantId, qty] of restoreByVariant.entries()) {
+      const variant = await tx.productVariant.findUnique({
+        where: { id: variantId },
+        select: {
+          id: true,
+          productId: true,
+          name: true,
+          value: true,
+          stock: true,
+          product: { select: { name: true, sku: true } },
+        },
+      });
+      if (variant) {
+        const newStock = Number(variant.stock);
+        await recordInventoryMovement(tx, {
+          productId: variant.productId,
+          variantId: variant.id,
+          orderId: meta.orderId || null,
+          performedById: meta.performedById || null,
+          productName: variant.product?.name || 'Product Variant',
+          sku: variant.product?.sku || 'UNKNOWN',
+          variantLabel: `${variant.name}: ${variant.value}`,
+          performedByName: meta.performedByName || null,
+          performedByEmail: meta.performedByEmail || null,
+          movementType: 'ORDER_RESTORE',
+          previousStock: newStock - qty,
+          newStock,
+          quantityDelta: qty,
+          reason,
+        });
+      }
+    }
   }
 }
 
@@ -384,7 +449,78 @@ async function createOrderFromCart(userId, data, options = {}) {
       include: ORDER_INCLUDE,
     });
 
-    // 7. Clear cart items only — Customization records and uploaded photos remain preserved
+    // 7. Record inventory movement history if table exists, then clear cart items
+    if (await isInventoryHistoryTableReady(tx)) {
+      const customer =
+        typeof tx.user?.findUnique === 'function'
+          ? await tx.user.findUnique({
+              where: { id: userId },
+              select: { id: true, name: true, email: true },
+            })
+          : null;
+      const reason = `Order placed (${order.orderNumber})`;
+
+      for (const [productId, reqInfo] of productRequirements.entries()) {
+        const prod = await tx.product.findUnique({
+          where: { id: productId },
+          select: { id: true, name: true, sku: true, stock: true },
+        });
+        if (prod) {
+          const newStock = Number(prod.stock);
+          await recordInventoryMovement(tx, {
+            productId: prod.id,
+            variantId: null,
+            orderId: order.id,
+            performedById: userId,
+            productName: prod.name,
+            sku: prod.sku,
+            variantLabel: null,
+            performedByName: customer?.name || null,
+            performedByEmail: customer?.email || null,
+            movementType: 'ORDER_DEDUCT',
+            previousStock: newStock + reqInfo.qty,
+            newStock,
+            quantityDelta: -reqInfo.qty,
+            reason,
+          });
+        }
+      }
+
+      for (const [variantId, reqVar] of variantRequirements.entries()) {
+        const variant = await tx.productVariant.findUnique({
+          where: { id: variantId },
+          select: {
+            id: true,
+            productId: true,
+            name: true,
+            value: true,
+            stock: true,
+            product: { select: { name: true, sku: true } },
+          },
+        });
+        if (variant) {
+          const newStock = Number(variant.stock);
+          await recordInventoryMovement(tx, {
+            productId: variant.productId,
+            variantId: variant.id,
+            orderId: order.id,
+            performedById: userId,
+            productName: variant.product?.name || reqVar.label || 'Product Variant',
+            sku: variant.product?.sku || 'UNKNOWN',
+            variantLabel: `${variant.name}: ${variant.value}`,
+            performedByName: customer?.name || null,
+            performedByEmail: customer?.email || null,
+            movementType: 'ORDER_DEDUCT',
+            previousStock: newStock + reqVar.qty,
+            newStock,
+            quantityDelta: -reqVar.qty,
+            reason,
+          });
+        }
+      }
+    }
+
+    // Customization records and uploaded photos remain preserved
     await tx.cartItem.deleteMany({ where: { cartId: cart.id } });
 
     return { order, replayed: false };
@@ -435,7 +571,10 @@ async function cancelUserOrder(userId, orderId) {
   return prisma.$transaction(async (tx) => {
     const existing = await tx.order.findFirst({
       where: { id: orderId, userId },
-      include: { items: true },
+      include: {
+        items: true,
+        user: { select: { id: true, name: true, email: true } },
+      },
     });
     if (!existing) {
       throw new ApiError(404, 'Order not found.');
@@ -452,7 +591,14 @@ async function cancelUserOrder(userId, orderId) {
       );
     }
 
-    await restoreOrderInventory(tx, existing.items);
+    await restoreOrderInventory(tx, existing.items, {
+      orderId: existing.id,
+      orderNumber: existing.orderNumber,
+      performedById: userId,
+      performedByName: existing.user?.name || null,
+      performedByEmail: existing.user?.email || null,
+      reason: `Order cancelled by customer (${existing.orderNumber})`,
+    });
 
     return tx.order.findUnique({
       where: { id: orderId },
@@ -560,7 +706,7 @@ async function getAdminOrder(identifier) {
   return formatAdminOrder(order);
 }
 
-async function updateAdminOrderStatus(identifier, rawNextStatus) {
+async function updateAdminOrderStatus(identifier, rawNextStatus, actor = null) {
   const nextStatus = String(rawNextStatus || '').trim().toUpperCase();
 
   return prisma.$transaction(async (tx) => {
@@ -578,6 +724,7 @@ async function updateAdminOrderStatus(identifier, rawNextStatus) {
       where: { id: lookup.id },
       select: {
         id: true,
+        orderNumber: true,
         orderStatus: true,
         items: true,
       },
@@ -608,7 +755,14 @@ async function updateAdminOrderStatus(identifier, rawNextStatus) {
 
     // Restore stock exactly once only when transitioning into CANCELLED
     if (nextStatus === 'CANCELLED') {
-      await restoreOrderInventory(tx, current.items);
+      await restoreOrderInventory(tx, current.items, {
+        orderId: current.id,
+        orderNumber: current.orderNumber,
+        performedById: actor?.id || null,
+        performedByName: actor?.name || null,
+        performedByEmail: actor?.email || null,
+        reason: `Order cancelled by admin (${current.orderNumber})`,
+      });
     }
 
     const updated = await tx.order.findUnique({
