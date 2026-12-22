@@ -26,17 +26,23 @@ api.interceptors.request.use((config) => {
   return config;
 });
 
-// Normalize API errors cleanly
+// Normalize API errors cleanly, preserving timeout and network metadata
 api.interceptors.response.use(
   (response) => response,
   (error) => {
+    const isTimeout =
+      error.code === 'ECONNABORTED' ||
+      error.code === 'ETIMEDOUT' ||
+      (typeof error.message === 'string' && /timeout/i.test(error.message));
     const message =
       error.response?.data?.message ||
       error.message ||
       'Unable to reach the server. Please verify the backend is running.';
     const normalized = new Error(message);
     normalized.status = error.response?.status;
-    normalized.code = error.response?.data?.code;
+    normalized.code = error.response?.data?.code || error.code;
+    normalized.isTimeout = Boolean(isTimeout);
+    normalized.isNetworkError = !error.response;
     return Promise.reject(normalized);
   }
 );

@@ -46,14 +46,22 @@ function buildCustomizationSnapshot(customization) {
   };
 }
 
+function normalizeIdempotencyKey(data = {}, options = {}) {
+  const raw = options?.headerKey ?? data?.idempotencyKey;
+  if (typeof raw !== 'string') return null;
+  const trimmed = raw.trim();
+  return trimmed || null;
+}
+
 /**
  * Places an order atomically inside a Prisma transaction:
- * validates address ownership, verifies product/variant stock & active flags,
+ * enforces per-customer idempotency via (userId, idempotencyKey),
+ * locks the customer's Cart row, validates address ownership & stock,
  * decrements product and variant inventory once per distinct SKU/variant,
  * stores immutable order/item/customization snapshots, creates the COD Payment row,
  * and clears CartItems while preserving Customization records.
  */
-async function createOrderFromCart(userId, data) {
+async function createOrderFromCart(userId, data, options = {}) {
   const paymentMethod = String(data.paymentMethod || 'COD').trim().toUpperCase();
   if (paymentMethod !== 'COD') {
     throw new ApiError(
@@ -62,12 +70,28 @@ async function createOrderFromCart(userId, data) {
     );
   }
 
-  return prisma.$transaction(async (tx) => {
-    // 1. Serialize concurrent checkouts for the same user by locking their Cart row
-    await tx.$queryRaw`SELECT id FROM "Cart" WHERE "userId" = ${userId} FOR UPDATE`;
+  const idempotencyKey = normalizeIdempotencyKey(data, options);
 
-    // 2. Load current user cart and items
-    const cart = await tx.cart.findUnique({
+  try {
+    return await prisma.$transaction(async (tx) => {
+      // 1. Serialize concurrent checkouts for the same user by locking their Cart row
+      await tx.$queryRaw`SELECT id FROM "Cart" WHERE "userId" = ${userId} FOR UPDATE`;
+
+      // 2. Return any existing order matching this customer's idempotency key before reading cart
+      if (idempotencyKey) {
+        const existingOrder = await tx.order.findUnique({
+          where: {
+            userId_idempotencyKey: { userId, idempotencyKey },
+          },
+          include: ORDER_INCLUDE,
+        });
+        if (existingOrder) {
+          return { order: existingOrder, replayed: true };
+        }
+      }
+
+      // 3. Load current user cart and items
+      const cart = await tx.cart.findUnique({
       where: { userId },
       include: {
         items: {
@@ -231,6 +255,7 @@ async function createOrderFromCart(userId, data) {
         userId,
         addressId: address.id,
         orderNumber: generateOrderNumber(),
+        idempotencyKey,
         subtotal,
         shippingCost,
         discount,
@@ -257,8 +282,23 @@ async function createOrderFromCart(userId, data) {
     // 7. Clear cart items only — Customization records and uploaded photos remain preserved
     await tx.cartItem.deleteMany({ where: { cartId: cart.id } });
 
-    return order;
-  });
+    return { order, replayed: false };
+    });
+  } catch (err) {
+    // Defensive fallback if simultaneous transactions ever hit the DB unique constraint
+    if (idempotencyKey && err?.code === 'P2002') {
+      const existingOrder = await prisma.order.findUnique({
+        where: {
+          userId_idempotencyKey: { userId, idempotencyKey },
+        },
+        include: ORDER_INCLUDE,
+      });
+      if (existingOrder) {
+        return { order: existingOrder, replayed: true };
+      }
+    }
+    throw err;
+  }
 }
 
 async function listUserOrders(userId) {

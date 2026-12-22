@@ -12,10 +12,15 @@ const getOrder = asyncHandler(async (req, res) => {
 });
 
 const createOrder = asyncHandler(async (req, res) => {
-  const order = await orderService.createOrderFromCart(req.user.id, req.body);
-  res.status(201).json({
+  const { order, replayed } = await orderService.createOrderFromCart(req.user.id, req.body, {
+    headerKey: req.get('idempotency-key'),
+  });
+  res.status(replayed ? 200 : 201).json({
     success: true,
-    message: 'Order placed successfully.',
+    replayed,
+    message: replayed
+      ? 'Existing order returned for this checkout request.'
+      : 'Order placed successfully.',
     data: order,
   });
 });

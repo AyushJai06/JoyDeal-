@@ -25,7 +25,7 @@ export const cartService = {
     const formData = new FormData();
     formData.append('image', file);
     const { data } = await api.post('/cart/customization-image', formData, {
-      timeout: 45000,
+      timeout: 60000,
     });
     return data.data;
   },

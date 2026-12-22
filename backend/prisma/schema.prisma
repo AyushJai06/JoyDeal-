@@ -190,6 +190,7 @@ model Order {
   userId          String
   addressId       String
   orderNumber     String        @unique
+  idempotencyKey  String?
   subtotal        Decimal       @db.Decimal(10, 2)
   shippingCost    Decimal       @default(0) @db.Decimal(10, 2)
   discount        Decimal       @default(0) @db.Decimal(10, 2)
@@ -206,6 +207,7 @@ model Order {
   items    OrderItem[]
   payments Payment[]
 
+  @@unique([userId, idempotencyKey])
   @@index([userId])
   @@index([orderStatus])
   @@index([createdAt])

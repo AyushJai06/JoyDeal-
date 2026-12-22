@@ -39,6 +39,16 @@ export function AuthProvider({ children }) {
 
   const logout = () => {
     localStorage.removeItem('joydeal_token');
+    try {
+      for (let i = sessionStorage.length - 1; i >= 0; i -= 1) {
+        const key = sessionStorage.key(i);
+        if (key && key.startsWith('joydeal_checkout_idem_')) {
+          sessionStorage.removeItem(key);
+        }
+      }
+    } catch {
+      // Ignore storage access restrictions
+    }
     setUser(null);
   };
 

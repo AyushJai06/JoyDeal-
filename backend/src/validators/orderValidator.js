@@ -1,7 +1,58 @@
 const { validateAddressFields } = require('./userValidator');
 
-function validateCheckout(body) {
+const IDEMPOTENCY_KEY_REGEX = /^[A-Za-z0-9_.:-]{4,128}$/;
+
+function validateIdempotencyKeyInput(body, req) {
   const errors = [];
+  const rawBodyKey = body?.idempotencyKey;
+  const rawHeaderKey = req && typeof req.get === 'function' ? req.get('idempotency-key') : undefined;
+
+  let bodyKey = null;
+  if (rawBodyKey !== undefined && rawBodyKey !== null) {
+    if (typeof rawBodyKey !== 'string') {
+      errors.push({ field: 'idempotencyKey', message: 'Invalid checkout idempotency key.' });
+      return errors;
+    }
+    bodyKey = rawBodyKey.trim();
+    if (!bodyKey || !IDEMPOTENCY_KEY_REGEX.test(bodyKey)) {
+      errors.push({
+        field: 'idempotencyKey',
+        message: 'Checkout idempotency key must be 4-128 URL-safe characters.',
+      });
+      return errors;
+    }
+  }
+
+  let headerKey = null;
+  if (rawHeaderKey !== undefined && rawHeaderKey !== null) {
+    if (typeof rawHeaderKey !== 'string') {
+      errors.push({ field: 'idempotencyKey', message: 'Invalid Idempotency-Key header.' });
+      return errors;
+    }
+    headerKey = rawHeaderKey.trim();
+    if (!headerKey || !IDEMPOTENCY_KEY_REGEX.test(headerKey)) {
+      errors.push({
+        field: 'idempotencyKey',
+        message: 'Idempotency-Key header must be 4-128 URL-safe characters.',
+      });
+      return errors;
+    }
+  }
+
+  if (bodyKey && headerKey && bodyKey !== headerKey) {
+    errors.push({
+      field: 'idempotencyKey',
+      message: 'Conflicting idempotency keys in request header and body.',
+    });
+  }
+
+  return errors;
+}
+
+function validateCheckout(body, req) {
+  const errors = [];
+  errors.push(...validateIdempotencyKeyInput(body, req));
+
   const hasAddressId = body.addressId !== undefined && body.addressId !== null && String(body.addressId).trim() !== '';
   const hasInlineAddress = body.address !== undefined && body.address !== null && typeof body.address === 'object';
 

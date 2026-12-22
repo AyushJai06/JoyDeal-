@@ -1,6 +1,15 @@
-import { useEffect, useState } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
 import { Link, Navigate, useNavigate } from 'react-router-dom';
-import { CheckCircle2, CreditCard, Loader2, Lock, MapPin, Truck } from 'lucide-react';
+import {
+  CheckCircle2,
+  Clock,
+  CreditCard,
+  Loader2,
+  Lock,
+  MapPin,
+  RefreshCw,
+  Truck,
+} from 'lucide-react';
 import { useAuth } from '../context/AuthContext';
 import { useCart } from '../context/CartContext';
 import { userService } from '../services/userService';
@@ -22,6 +31,17 @@ const EMPTY_ADDRESS = {
   isDefault: true,
 };
 
+function createIdempotencyKey() {
+  if (typeof crypto !== 'undefined' && typeof crypto.randomUUID === 'function') {
+    return crypto.randomUUID();
+  }
+  return `jd-${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 12)}`;
+}
+
+function getCheckoutStorageKey(userId) {
+  return `joydeal_checkout_idem_${userId}`;
+}
+
 export function CheckoutPage() {
   const { user, loading: authLoading } = useAuth();
   const { cart, loading: cartLoading, refreshCart } = useCart();
@@ -37,6 +57,39 @@ export function CheckoutPage() {
   const [initLoading, setInitLoading] = useState(true);
   const [submitting, setSubmitting] = useState(false);
   const [error, setError] = useState('');
+  const [pendingNotice, setPendingNotice] = useState('');
+  const [idempotencyKey, setIdempotencyKey] = useState('');
+  const submittingRef = useRef(false);
+
+  const items = cart?.items || [];
+  const cartSignature = useMemo(
+    () =>
+      items
+        .map((item) => `${item.id}:${item.quantity}:${item.variantId || ''}:${item.customization?.id || ''}`)
+        .join('|'),
+    [items]
+  );
+
+  useEffect(() => {
+    if (!user?.id || !cartSignature) return;
+    const storageKey = getCheckoutStorageKey(user.id);
+    try {
+      const raw = sessionStorage.getItem(storageKey);
+      if (raw) {
+        const parsed = JSON.parse(raw);
+        if (parsed && parsed.signature === cartSignature && typeof parsed.key === 'string' && parsed.key) {
+          setIdempotencyKey(parsed.key);
+          return;
+        }
+      }
+      const freshKey = createIdempotencyKey();
+      sessionStorage.setItem(storageKey, JSON.stringify({ key: freshKey, signature: cartSignature }));
+      setIdempotencyKey(freshKey);
+      setPendingNotice('');
+    } catch {
+      setIdempotencyKey((prev) => prev || createIdempotencyKey());
+    }
+  }, [user?.id, cartSignature]);
 
   useEffect(() => {
     if (!user) return;
@@ -84,7 +137,6 @@ export function CheckoutPage() {
     return <Navigate to="/login" state={{ from: '/checkout' }} replace />;
   }
 
-  const items = cart?.items || [];
   if (items.length === 0) {
     return (
       <div className="max-w-2xl mx-auto px-4 py-20 text-center space-y-5">
@@ -100,13 +152,32 @@ export function CheckoutPage() {
   }
 
   const handlePlaceOrder = async (e) => {
-    e.preventDefault();
+    if (e && typeof e.preventDefault === 'function') {
+      e.preventDefault();
+    }
+    if (submittingRef.current) return;
+
     setError('');
     if (cart?.hasStockIssues) {
       setError('Some items in your cart exceed available stock. Please update your cart first.');
       return;
     }
 
+    let activeKey = idempotencyKey;
+    if (!activeKey) {
+      activeKey = createIdempotencyKey();
+      setIdempotencyKey(activeKey);
+      try {
+        sessionStorage.setItem(
+          getCheckoutStorageKey(user.id),
+          JSON.stringify({ key: activeKey, signature: cartSignature })
+        );
+      } catch {
+        // Ignore storage access restrictions
+      }
+    }
+
+    submittingRef.current = true;
     setSubmitting(true);
     try {
       const payload = {
@@ -116,12 +187,25 @@ export function CheckoutPage() {
           ? { addressId: selectedAddressId }
           : { address: newAddress }),
       };
-      const order = await orderService.placeOrder(payload);
+      const order = await orderService.placeOrder(payload, { idempotencyKey: activeKey });
+      try {
+        sessionStorage.removeItem(getCheckoutStorageKey(user.id));
+      } catch {
+        // Ignore storage access restrictions
+      }
+      setPendingNotice('');
       await refreshCart();
       navigate(`/orders?placed=${encodeURIComponent(order.orderNumber)}`);
     } catch (err) {
-      setError(err.message || 'Order placement failed.');
+      if (err?.isTimeout) {
+        setError('');
+        setPendingNotice('Your order is being processed. Please check My Orders before trying again.');
+      } else {
+        setPendingNotice('');
+        setError(err.message || 'Order placement failed.');
+      }
     } finally {
+      submittingRef.current = false;
       setSubmitting(false);
     }
   };
@@ -143,6 +227,37 @@ export function CheckoutPage() {
       </div>
 
       {error && <ErrorMessage message={error} />}
+
+      {pendingNotice && (
+        <div
+          role="status"
+          className="border border-gold bg-gold-soft/45 p-5 space-y-3 text-sm"
+        >
+          <div className="flex items-start gap-3">
+            <Clock className="w-5 h-5 text-gold-dark shrink-0 mt-0.5" />
+            <div className="space-y-1">
+              <p className="font-semibold text-charcoal">{pendingNotice}</p>
+              <p className="text-xs text-muted">
+                Please verify your recent orders before placing another request. Retrying below uses the same checkout request reference to prevent duplicate orders.
+              </p>
+            </div>
+          </div>
+          <div className="flex flex-wrap gap-2.5 pl-8">
+            <Link to="/orders" className="btn-primary text-xs px-4 py-2">
+              Check My Orders
+            </Link>
+            <button
+              type="button"
+              disabled={submitting}
+              onClick={() => handlePlaceOrder()}
+              className="btn-outline text-xs px-4 py-2 inline-flex items-center gap-1.5"
+            >
+              <RefreshCw className="w-3.5 h-3.5" />
+              {submitting ? 'Checking Status...' : 'Retry Safely'}
+            </button>
+          </div>
+        </div>
+      )}
 
       <form onSubmit={handlePlaceOrder} className="grid lg:grid-cols-3 gap-8 items-start">
         <div className="lg:col-span-2 space-y-6">
@@ -343,7 +458,11 @@ export function CheckoutPage() {
             className="btn-primary w-full py-3.5"
           >
             {submitting ? <Loader2 className="w-4 h-4 animate-spin" /> : <Lock className="w-4 h-4" />}
-            {submitting ? 'Placing Order...' : 'Place Order (Cash on Delivery)'}
+            {submitting
+              ? 'Placing Order...'
+              : pendingNotice
+                ? 'Retry Order Safely (Cash on Delivery)'
+                : 'Place Order (Cash on Delivery)'}
           </button>
 
           <Link to="/cart" className="btn-outline w-full">
