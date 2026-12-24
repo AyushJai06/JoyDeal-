@@ -8,7 +8,7 @@ async function listCategories({ includeInactive = false } = {}) {
     orderBy: { name: 'asc' },
     include: {
       _count: {
-        select: { products: { where: { isActive: true } } },
+        select: { products: includeInactive ? true : { where: { isActive: true } } },
       },
     },
   });

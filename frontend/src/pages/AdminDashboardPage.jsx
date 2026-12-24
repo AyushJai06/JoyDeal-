@@ -21,6 +21,7 @@ import { AdminProductForm } from '../components/AdminProductForm';
 import { AdminOrdersManager } from '../components/AdminOrdersManager';
 import { AdminInventoryManager } from '../components/AdminInventoryManager';
 import { AdminCustomersManager } from '../components/AdminCustomersManager';
+import { AdminCategoriesManager } from '../components/AdminCategoriesManager';
 
 const TABS = [
   { id: 'overview', label: 'Overview', icon: LayoutDashboard },
@@ -88,7 +89,7 @@ export function AdminDashboardPage() {
     setActionErr('');
     setEditingProduct(null);
     setActionMsg(wasEditing ? 'Product updated successfully.' : 'Product created successfully.');
-    await Promise.all([refetchProds(), refetchOv()]);
+    await Promise.all([refetchProds(), refetchCats(), refetchOv()]);
   };
 
   const handleStartEditProduct = (product) => {
@@ -110,7 +111,7 @@ export function AdminDashboardPage() {
         setEditingProduct(null);
       }
       setActionMsg('Product deleted.');
-      await Promise.all([refetchProds(), refetchOv()]);
+      await Promise.all([refetchProds(), refetchCats(), refetchOv()]);
     } catch (err) {
       setActionErr(err.message);
     }
@@ -296,49 +297,16 @@ export function AdminDashboardPage() {
 
       {/* CATEGORIES CRUD */}
       {tab === 'categories' && (
-        <div className="space-y-6">
-          <h1 className="font-serif text-4xl font-medium">Category Management</h1>
-          <form onSubmit={handleCreateCategory} className="bg-surface border border-sand p-6 grid sm:grid-cols-4 gap-3 items-end">
-            <input required placeholder="Category Name" value={newCat.name} onChange={(e) => setNewCat({ ...newCat, name: e.target.value })} className="input-field" />
-            <input placeholder="Description" value={newCat.description} onChange={(e) => setNewCat({ ...newCat, description: e.target.value })} className="input-field" />
-            <input placeholder="Image URL (opt)" value={newCat.image} onChange={(e) => setNewCat({ ...newCat, image: e.target.value })} className="input-field" />
-            <button type="submit" className="btn-primary py-2.5">Add Category</button>
-          </form>
-
-          {catLoading && <LoadingSpinner />}
-          {catErr && <ErrorMessage message={catErr} onRetry={refetchCats} />}
-          {!catLoading && (
-            <div className="bg-surface border border-sand overflow-x-auto">
-              <table className="w-full text-xs text-left">
-                <thead className="bg-ivory border-b border-sand uppercase tracking-wider text-muted">
-                  <tr>
-                    <th className="p-3">Name</th>
-                    <th className="p-3">Slug</th>
-                    <th className="p-3">Products</th>
-                    <th className="p-3 text-right">Actions</th>
-                  </tr>
-                </thead>
-                <tbody className="divide-y divide-sand/70">
-                  {(categories || []).map((c) => (
-                    <tr key={c.id}>
-                      <td className="p-3 font-medium">{c.name}</td>
-                      <td className="p-3 font-mono text-muted">{c.slug}</td>
-                      <td className="p-3 tabular-nums">{c._count?.products ?? 0}</td>
-                      <td className="p-3 text-right">
-                        <button
-                          onClick={() => handleDeleteCategory(c.id)}
-                          className="text-crimson hover:underline inline-flex items-center gap-1"
-                        >
-                          <Trash2 className="w-3.5 h-3.5" /> Delete
-                        </button>
-                      </td>
-                    </tr>
-                  ))}
-                </tbody>
-              </table>
-            </div>
-          )}
-        </div>
+        <AdminCategoriesManager
+          categories={categories || []}
+          loading={catLoading}
+          error={catErr}
+          onRetry={refetchCats}
+          newCat={newCat}
+          onChangeNewCat={setNewCat}
+          onCreateCategory={handleCreateCategory}
+          onDeleteCategory={handleDeleteCategory}
+        />
       )}
 
       {/* ORDERS MANAGEMENT */}

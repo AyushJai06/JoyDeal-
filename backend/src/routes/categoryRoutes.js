@@ -1,13 +1,13 @@
 const express = require('express');
 const categoryController = require('../controllers/categoryController');
 const validate = require('../middleware/validateMiddleware');
-const { authenticate, authorizeAdmin } = require('../middleware/authMiddleware');
+const { authenticate, optionalAuthenticate, authorizeAdmin } = require('../middleware/authMiddleware');
 const { validateCreateCategory, validateUpdateCategory } = require('../validators/categoryValidator');
 
 const router = express.Router();
 
-// Public category endpoints
-router.get('/', categoryController.getCategories);
+// Public category endpoints (optionalAuthenticate enables admin includeInactive queries safely)
+router.get('/', optionalAuthenticate, categoryController.getCategories);
 router.get('/:slugOrId', categoryController.getCategory);
 
 // Admin-only CRUD endpoints

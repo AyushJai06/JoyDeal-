@@ -4,13 +4,19 @@ const { verifyToken } = require('../utils/jwt');
 const prisma = require('../config/prisma');
 const { isUserLifecycleColumnsReady } = require('../utils/userLifecycle');
 
-const authenticate = asyncHandler(async (req, _res, next) => {
-  const authHeader = req.headers.authorization;
+/**
+ * Verifies a Bearer authorization header and returns the active user context.
+ */
+async function resolveAuthenticatedUser(authHeader) {
   if (!authHeader || !authHeader.startsWith('Bearer ')) {
     throw new ApiError(401, 'Authentication token missing. Please log in.');
   }
 
   const token = authHeader.slice(7).trim();
+  if (!token) {
+    throw new ApiError(401, 'Authentication token missing. Please log in.');
+  }
+
   let decoded;
   try {
     decoded = verifyToken(token);
@@ -40,7 +46,7 @@ const authenticate = asyncHandler(async (req, _res, next) => {
     throw new ApiError(403, 'Your account has been deactivated. Access denied.');
   }
 
-  req.user = {
+  return {
     id: user.id,
     name: user.name,
     email: user.email,
@@ -50,7 +56,33 @@ const authenticate = asyncHandler(async (req, _res, next) => {
     lastLoginAt: user.lastLoginAt || null,
     createdAt: user.createdAt,
   };
+}
+
+const authenticate = asyncHandler(async (req, _res, next) => {
+  req.user = await resolveAuthenticatedUser(req.headers.authorization);
   next();
+});
+
+/**
+ * Populates req.user when a valid active Bearer token is supplied without rejecting anonymous visitors.
+ */
+const optionalAuthenticate = asyncHandler(async (req, _res, next) => {
+  const authHeader = req.headers.authorization;
+  if (!authHeader || !authHeader.startsWith('Bearer ')) {
+    return next();
+  }
+
+  try {
+    req.user = await resolveAuthenticatedUser(authHeader);
+  } catch (err) {
+    if (err instanceof ApiError) {
+      req.user = undefined;
+      return next();
+    }
+    throw err;
+  }
+
+  return next();
 });
 
 const authorizeAdmin = (req, _res, next) => {
@@ -63,4 +95,4 @@ const authorizeAdmin = (req, _res, next) => {
   return next();
 };
 
-module.exports = { authenticate, authorizeAdmin };
+module.exports = { authenticate, optionalAuthenticate, authorizeAdmin };
