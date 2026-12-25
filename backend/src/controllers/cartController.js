@@ -4,7 +4,8 @@ const cartService = require('../services/cartService');
 const {
   CUSTOMIZATION_UPLOAD_FOLDER,
   uploadProductImageBuffer,
-  deleteCloudinaryAssets,
+  isCustomizationPublicId,
+  deleteCustomizationCloudinaryAssets,
 } = require('../services/uploadService');
 
 const getCart = asyncHandler(async (req, res) => {
@@ -25,14 +26,14 @@ const uploadCustomizationImage = asyncHandler(async (req, res) => {
 
 const cleanupCustomizationImage = asyncHandler(async (req, res) => {
   const publicId = typeof req.body?.publicId === 'string' ? req.body.publicId.trim() : '';
-  if (!publicId.startsWith(`${CUSTOMIZATION_UPLOAD_FOLDER}/`)) {
+  if (!isCustomizationPublicId(publicId)) {
     return res.status(200).json({ success: true, data: { deleted: 0 } });
   }
   const orphaned = await cartService.collectOrphanedCustomizationAssets(prisma, [publicId]);
   if (orphaned.length === 0) {
     return res.status(200).json({ success: true, data: { deleted: 0, preserved: true } });
   }
-  const result = await deleteCloudinaryAssets(orphaned);
+  const result = await deleteCustomizationCloudinaryAssets(orphaned);
   return res.status(200).json({ success: true, data: result });
 });
 
@@ -47,13 +48,23 @@ const updateItem = asyncHandler(async (req, res) => {
 });
 
 const removeItem = asyncHandler(async (req, res) => {
-  const cart = await cartService.removeCartItem(req.user.id, req.params.itemId);
-  res.status(200).json({ success: true, message: 'Item removed from cart.', data: cart });
+  const result = await cartService.removeCartItem(req.user.id, req.params.itemId);
+  res.status(200).json({
+    success: true,
+    message: 'Item removed from cart.',
+    data: result.cart,
+    cloudinaryCleanup: result.cloudinaryCleanup,
+  });
 });
 
 const clearCart = asyncHandler(async (req, res) => {
-  const cart = await cartService.clearCart(req.user.id);
-  res.status(200).json({ success: true, message: 'Cart cleared.', data: cart });
+  const result = await cartService.clearCart(req.user.id);
+  res.status(200).json({
+    success: true,
+    message: 'Cart cleared.',
+    data: result.cart,
+    cloudinaryCleanup: result.cloudinaryCleanup,
+  });
 });
 
 module.exports = {

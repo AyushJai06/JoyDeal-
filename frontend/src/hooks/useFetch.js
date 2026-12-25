@@ -1,8 +1,9 @@
 import { useCallback, useEffect, useState } from 'react';
 
-export function useFetch(fetcher, deps = []) {
+export function useFetch(fetcher, deps = [], options = {}) {
+  const { enabled = true } = options;
   const [data, setData] = useState(null);
-  const [loading, setLoading] = useState(true);
+  const [loading, setLoading] = useState(Boolean(enabled));
   const [error, setError] = useState('');
 
   const run = useCallback(async () => {
@@ -20,8 +21,9 @@ export function useFetch(fetcher, deps = []) {
   }, deps);
 
   useEffect(() => {
+    if (!enabled) return;
     run();
-  }, [run]);
+  }, [enabled, run]);
 
   return { data, loading, error, refetch: run };
 }

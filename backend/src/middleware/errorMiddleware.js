@@ -32,6 +32,9 @@ function errorHandler(err, _req, res, _next) {
   } else if (err.code === 'P2003') {
     statusCode = 400;
     message = 'Invalid relation reference or record is still in use.';
+  } else if (err.code === 'P2024') {
+    statusCode = 503;
+    message = 'Database is busy. Please retry shortly.';
   } else if (err.name === 'PrismaClientInitializationError') {
     statusCode = 503;
     message = 'Database connection unavailable. Please verify DATABASE_URL and PostgreSQL status.';

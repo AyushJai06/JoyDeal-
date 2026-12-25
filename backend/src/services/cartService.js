@@ -1,7 +1,13 @@
 const prisma = require('../config/prisma');
 const ApiError = require('../utils/ApiError');
 const { computeUnitPricing, computeShippingCost, roundCurrency } = require('../utils/pricing');
-const { deleteCloudinaryAssets } = require('./uploadService');
+const {
+  assertCloudinaryAssetExists,
+  deleteCustomizationCloudinaryAssets,
+} = require('./uploadService');
+const {
+  lockCloudinaryAssetReferences,
+} = require('./cloudinaryAssetReferences');
 
 const CART_INCLUDE = {
   items: {
@@ -227,6 +233,7 @@ async function addCartItem(userId, data) {
   const quantity = Number(data.quantity ?? 1);
   const requestedVariantId = data.variantId ? String(data.variantId).trim() : null;
   const hasCustomization = Boolean(data.customization);
+  const customFields = hasCustomization ? sanitizeCustomizationInput(data.customization) : null;
 
   const product = await prisma.product.findUnique({
     where: { id: String(data.productId).trim() },
@@ -249,8 +256,11 @@ async function addCartItem(userId, data) {
     throw new ApiError(400, 'This product does not use variants.');
   }
 
-  await prisma.$transaction(
-    async (tx) => {
+  await prisma.$transaction(async (tx) => {
+      await getOrCreateCartSummary(tx, userId);
+      await tx.$queryRaw`SELECT "id" FROM "Cart" WHERE "userId" = ${userId} FOR UPDATE`;
+      await lockCloudinaryAssetReferences(tx, customFields?.publicId ? [customFields.publicId] : []);
+      if (customFields?.publicId) await assertCloudinaryAssetExists(customFields.publicId);
       const cart = await getOrCreateCartSummary(tx, userId);
 
       const existingProductQty = cart.items
@@ -310,7 +320,6 @@ async function addCartItem(userId, data) {
         return;
       }
 
-      const customFields = sanitizeCustomizationInput(data.customization);
       const createdCustomization = await tx.customization.create({
         data: {
           productId: product.id,
@@ -444,85 +453,64 @@ async function collectOrphanedCustomizationAssets(db, publicIds = []) {
 }
 
 async function removeCartItem(userId, itemId) {
-  const existingItem = await prisma.cartItem.findFirst({
-    where: { id: itemId, cart: { userId } },
-    include: { customization: { select: { id: true, publicId: true } } },
-  });
-  if (!existingItem) {
-    throw new ApiError(404, 'Cart item not found.');
-  }
-
-  let candidateAssets = [];
-  await prisma.cartItem.delete({ where: { id: itemId } });
-
-  if (existingItem.customizationId) {
-    const deletedCust = await prisma.customization.deleteMany({
-      where: {
-        id: existingItem.customizationId,
-        orderItems: { none: {} },
-      },
+  const customizationPublicId = await prisma.$transaction(async (tx) => {
+    await tx.$queryRaw`SELECT "id" FROM "Cart" WHERE "userId" = ${userId} FOR UPDATE`;
+    const existingItem = await tx.cartItem.findFirst({
+      where: { id: itemId, cart: { userId } },
+      include: { customization: { select: { id: true, publicId: true } } },
     });
-    if (deletedCust.count > 0 && existingItem.customization?.publicId) {
-      candidateAssets = await collectOrphanedCustomizationAssets(prisma, [
-        existingItem.customization.publicId,
-      ]);
+    if (!existingItem) throw new ApiError(404, 'Cart item not found.');
+
+    const publicId = existingItem.customization?.publicId || null;
+    await lockCloudinaryAssetReferences(tx, publicId ? [publicId] : []);
+    await tx.cartItem.delete({ where: { id: itemId } });
+
+    if (existingItem.customizationId) {
+      await tx.customization.deleteMany({
+        where: { id: existingItem.customizationId, orderItems: { none: {} } },
+      });
     }
-  }
+    return publicId;
+  });
 
-  if (candidateAssets.length > 0) {
-    await deleteCloudinaryAssets(candidateAssets).catch(() => {});
-  }
-
-  return getCart(userId);
+  const cloudinaryCleanup = customizationPublicId
+    ? await deleteCustomizationCloudinaryAssets([customizationPublicId])
+    : { requested: 0, deleted: 0, failed: 0, preserved: 0 };
+  return { cart: await getCart(userId), cloudinaryCleanup };
 }
 
 async function clearCart(userId) {
-  const cart = await prisma.cart.findUnique({
-    where: { userId },
-    include: {
-      items: {
-        include: { customization: { select: { id: true, publicId: true } } },
-      },
-    },
+  const publicIds = await prisma.$transaction(async (tx) => {
+    await tx.$queryRaw`SELECT "id" FROM "Cart" WHERE "userId" = ${userId} FOR UPDATE`;
+    const cart = await tx.cart.findUnique({
+      where: { userId },
+      include: { items: { include: { customization: { select: { id: true, publicId: true } } } } },
+    });
+    if (!cart || cart.items.length === 0) return [];
+
+    const ids = cart.items.map((item) => item.customization?.publicId).filter(Boolean);
+    await lockCloudinaryAssetReferences(tx, ids);
+    await tx.cartItem.deleteMany({ where: { cartId: cart.id } });
+
+    const candidateCustomizationIds = cart.items
+      .filter((item) => item.customizationId && item.customization)
+      .map((item) => item.customizationId);
+    if (candidateCustomizationIds.length > 0) {
+      const referenced = await tx.orderItem.findMany({
+        where: { customizationId: { in: candidateCustomizationIds } },
+        select: { customizationId: true },
+      });
+      const referencedSet = new Set(referenced.map((item) => item.customizationId));
+      const deletableIds = candidateCustomizationIds.filter((id) => !referencedSet.has(id));
+      if (deletableIds.length > 0) {
+        await tx.customization.deleteMany({ where: { id: { in: deletableIds } } });
+      }
+    }
+    return ids;
   });
 
-  if (!cart || cart.items.length === 0) {
-    return getCart(userId);
-  }
-
-  const customizationCandidates = cart.items
-    .filter((item) => item.customizationId && item.customization)
-    .map((item) => item.customization);
-
-  await prisma.cartItem.deleteMany({ where: { cartId: cart.id } });
-
-  let assetsToDelete = [];
-  if (customizationCandidates.length > 0) {
-    const candidateIds = customizationCandidates.map((c) => c.id);
-    // Find which customizations are still unreferenced by any OrderItem before deleting
-    const referenced = await prisma.orderItem.findMany({
-      where: { customizationId: { in: candidateIds } },
-      select: { customizationId: true },
-    });
-    const referencedSet = new Set(referenced.map((r) => r.customizationId));
-    const deletable = customizationCandidates.filter((c) => !referencedSet.has(c.id));
-
-    if (deletable.length > 0) {
-      await prisma.customization.deleteMany({
-        where: { id: { in: deletable.map((c) => c.id) } },
-      });
-      assetsToDelete = await collectOrphanedCustomizationAssets(
-        prisma,
-        deletable.map((c) => c.publicId).filter(Boolean)
-      );
-    }
-  }
-
-  if (assetsToDelete.length > 0) {
-    await deleteCloudinaryAssets(assetsToDelete).catch(() => {});
-  }
-
-  return getCart(userId);
+  const cloudinaryCleanup = await deleteCustomizationCloudinaryAssets(publicIds);
+  return { cart: await getCart(userId), cloudinaryCleanup };
 }
 
 module.exports = {

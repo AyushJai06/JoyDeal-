@@ -2,6 +2,7 @@ const express = require('express');
 const cartController = require('../controllers/cartController');
 const validate = require('../middleware/validateMiddleware');
 const { authenticate } = require('../middleware/authMiddleware');
+const { customizationUploadRateLimiter } = require('../middleware/rateLimitMiddleware');
 const { uploadSingleProductImage, validateUploadedImage } = require('../middleware/uploadMiddleware');
 const { validateAddCartItem, validateUpdateCartItem } = require('../validators/cartValidator');
 
@@ -12,6 +13,7 @@ router.use(authenticate);
 router.get('/', cartController.getCart);
 router.post(
   '/customization-image',
+  customizationUploadRateLimiter,
   uploadSingleProductImage,
   validateUploadedImage,
   cartController.uploadCustomizationImage

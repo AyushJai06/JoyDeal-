@@ -1,5 +1,6 @@
+const { isCustomizationPublicId } = require('../services/uploadService');
+
 const ALLOWED_ORIENTATIONS = ['PORTRAIT', 'LANDSCAPE', 'SQUARE'];
-const CUSTOMIZATION_PREFIX = 'joydeal/customizations/';
 
 function isValidHttpUrl(value) {
   return /^https?:\/\/.+/i.test(String(value || '').trim());
@@ -65,7 +66,7 @@ function validateCustomizationPayload(customization, errors, { partial = false }
     customization.publicId !== undefined &&
     customization.publicId !== null &&
     String(customization.publicId).trim() !== '' &&
-    !String(customization.publicId).trim().startsWith(CUSTOMIZATION_PREFIX)
+    !isCustomizationPublicId(String(customization.publicId).trim())
   ) {
     errors.push({
       field: 'customization.publicId',

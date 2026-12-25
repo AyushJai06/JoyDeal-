@@ -12,6 +12,12 @@ const {
 } = require('../validators/customerValidator');
 const { authenticate, authorizeAdmin } = require('../middleware/authMiddleware');
 const { uploadSingleProductImage, validateUploadedImage } = require('../middleware/uploadMiddleware');
+const displayPanelController = require('../controllers/displayPanelController');
+const {
+  validateSlidePayload,
+  validateDisplayPanelStatus,
+  validateDisplayPanelOrder,
+} = require('../validators/displayPanelValidator');
 const {
   validateAdminOrderListQuery,
   validateAdminOrderStatusUpdate,
@@ -26,6 +32,7 @@ router.use(authenticate, authorizeAdmin);
 // Real PostgreSQL-backed overview metrics & admin catalog listing
 router.get('/overview', adminController.getOverview);
 router.get('/products', adminController.getAdminProducts);
+router.get('/categories', adminController.getAdminCategories);
 
 // Real PostgreSQL-backed admin order & payment management
 router.get('/orders', validate(validateAdminOrderListQuery), adminController.getAdminOrders);
@@ -45,6 +52,39 @@ router.post(
   adminController.uploadProductImage
 );
 router.post('/uploads/cleanup', adminController.cleanupProductUploads);
+
+// Display Panel uploads use the shared validated Cloudinary stream and a scoped folder.
+router.post(
+  '/uploads/display-panel-image',
+  uploadSingleProductImage,
+  validateUploadedImage,
+  displayPanelController.uploadDisplayPanelImage
+);
+router.post('/uploads/display-panel-cleanup', displayPanelController.cleanupDisplayPanelUploads);
+
+// Homepage Display Panel slide management.
+router.get('/display-panel/slides', displayPanelController.getAdminSlides);
+router.post(
+  '/display-panel/slides',
+  validate(validateSlidePayload),
+  displayPanelController.createSlide
+);
+router.put(
+  '/display-panel/slides/order',
+  validate(validateDisplayPanelOrder),
+  displayPanelController.reorderSlides
+);
+router.put(
+  '/display-panel/slides/:id',
+  validate(validateSlidePayload),
+  displayPanelController.updateSlide
+);
+router.patch(
+  '/display-panel/slides/:id/status',
+  validate(validateDisplayPanelStatus),
+  displayPanelController.setSlideActive
+);
+router.delete('/display-panel/slides/:id', displayPanelController.deleteSlide);
 
 // Admin Inventory Management
 router.get('/inventory', validate(validateInventoryListQuery), adminController.getAdminInventory);

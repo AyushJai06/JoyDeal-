@@ -2,7 +2,8 @@ import api from './api';
 
 export const categoryService = {
   async getAll(params = {}) {
-    const { data } = await api.get('/categories', { params });
+    const includeInactive = params.includeInactive === true || params.includeInactive === 'true';
+    const { data } = await api.get(includeInactive ? '/admin/categories' : '/categories');
     return data.data;
   },
   async getBySlugOrId(slugOrId) {

@@ -52,11 +52,13 @@ function StockStatusBadge({ status, stock }) {
   );
 }
 
-export function AdminInventoryManager({ onInventoryUpdated }) {
+export function AdminInventoryManager({ categories: propCategories, onInventoryUpdated }) {
   const [subView, setSubView] = useState('levels'); // 'levels' | 'history'
   const [filters, setFilters] = useState(INITIAL_FILTERS);
   const [searchInput, setSearchInput] = useState('');
-  const [categories, setCategories] = useState([]);
+  const [fetchedCategories, setFetchedCategories] = useState([]);
+  const hasExternalCategories = propCategories !== undefined;
+  const categories = Array.isArray(propCategories) ? propCategories : fetchedCategories;
 
   const [items, setItems] = useState([]);
   const [summary, setSummary] = useState({
@@ -99,11 +101,12 @@ export function AdminInventoryManager({ onInventoryUpdated }) {
   const submittingRef = useRef(false);
 
   useEffect(() => {
+    if (hasExternalCategories) return;
     categoryService
       .getAll()
-      .then((cats) => setCategories(Array.isArray(cats) ? cats : []))
+      .then((cats) => setFetchedCategories(Array.isArray(cats) ? cats : []))
       .catch(() => {});
-  }, []);
+  }, [hasExternalCategories]);
 
   const loadInventory = useCallback(async () => {
     setLoading(true);

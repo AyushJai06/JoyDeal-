@@ -39,6 +39,44 @@ export const adminService = {
     const { data } = await api.post('/admin/uploads/cleanup', { publicIds });
     return data.data;
   },
+  async getDisplayPanelSlides() {
+    const { data } = await api.get('/admin/display-panel/slides');
+    return data.data;
+  },
+  async createDisplayPanelSlide(payload) {
+    const { data } = await api.post('/admin/display-panel/slides', payload);
+    return data.data;
+  },
+  async updateDisplayPanelSlide(id, payload) {
+    const { data } = await api.put(`/admin/display-panel/slides/${id}`, payload);
+    return { slide: data.data, cloudinaryCleanup: data.cloudinaryCleanup };
+  },
+  async setDisplayPanelSlideActive(id, isActive) {
+    const { data } = await api.patch(`/admin/display-panel/slides/${id}/status`, { isActive });
+    return data.data;
+  },
+  async reorderDisplayPanelSlides(slideIds) {
+    const { data } = await api.put('/admin/display-panel/slides/order', { slideIds });
+    return data.data;
+  },
+  async deleteDisplayPanelSlide(id) {
+    const { data } = await api.delete(`/admin/display-panel/slides/${id}`);
+    return data.cloudinaryCleanup;
+  },
+  async uploadDisplayPanelImage(file, onUploadProgress) {
+    const formData = new FormData();
+    formData.append('image', file);
+    const { data } = await api.post('/admin/uploads/display-panel-image', formData, {
+      timeout: 45000,
+      onUploadProgress,
+    });
+    return data.data;
+  },
+  async cleanupDisplayPanelUploads(publicIds = []) {
+    if (!Array.isArray(publicIds) || publicIds.length === 0) return { requested: 0 };
+    const { data } = await api.post('/admin/uploads/display-panel-cleanup', { publicIds });
+    return data.data;
+  },
   async getInventory(params = {}) {
     const { data } = await api.get('/admin/inventory', { params });
     return data;

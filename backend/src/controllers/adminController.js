@@ -1,5 +1,6 @@
 const asyncHandler = require('../utils/asyncHandler');
 const prisma = require('../config/prisma');
+const categoryService = require('../services/categoryService');
 const productService = require('../services/productService');
 const orderService = require('../services/orderService');
 const inventoryService = require('../services/inventoryService');
@@ -7,31 +8,38 @@ const customerService = require('../services/customerService');
 const { uploadProductImageBuffer, deleteCloudinaryAssets } = require('../services/uploadService');
 
 const getOverview = asyncHandler(async (_req, res) => {
-  const [totalProducts, activeProducts, totalCategories, totalCustomers, totalOrders, lowStockProducts] =
-    await Promise.all([
-      prisma.product.count(),
-      prisma.product.count({ where: { isActive: true } }),
-      prisma.category.count({ where: { isActive: true } }),
-      prisma.user.count({ where: { role: 'CUSTOMER' } }),
-      prisma.order.count(),
-      prisma.product.findMany({
-        where: { stock: { lte: 10 } },
-        select: { id: true, name: true, sku: true, stock: true },
-        orderBy: { stock: 'asc' },
-        take: 10,
-      }),
-    ]);
+  const [overview] = await prisma.$queryRaw`
+    SELECT
+      (SELECT COUNT(*)::int FROM "Product") AS "totalProducts",
+      (SELECT COUNT(*)::int FROM "Product" WHERE "isActive" = true) AS "activeProducts",
+      (SELECT COUNT(*)::int FROM "Category" WHERE "isActive" = true) AS "totalCategories",
+      (SELECT COUNT(*)::int FROM "User" WHERE "role" = 'CUSTOMER') AS "totalCustomers",
+      (SELECT COUNT(*)::int FROM "Order") AS "totalOrders",
+      (
+        SELECT COALESCE(
+          jsonb_agg(
+            jsonb_build_object(
+              'id', low_stock."id",
+              'name', low_stock."name",
+              'sku', low_stock."sku",
+              'stock', low_stock."stock"
+            ) ORDER BY low_stock."stock" ASC
+          ),
+          '[]'::jsonb
+        )
+        FROM (
+          SELECT "id", "name", "sku", "stock"
+          FROM "Product"
+          WHERE "stock" <= 10
+          ORDER BY "stock" ASC
+          LIMIT 10
+        ) AS low_stock
+      ) AS "lowStockProducts"
+  `;
 
   res.status(200).json({
     success: true,
-    data: {
-      totalProducts,
-      activeProducts,
-      totalCategories,
-      totalCustomers,
-      totalOrders,
-      lowStockProducts,
-    },
+    data: overview,
   });
 });
 
@@ -42,6 +50,11 @@ const getAdminProducts = asyncHandler(async (req, res) => {
     data: result.items,
     pagination: result.pagination,
   });
+});
+
+const getAdminCategories = asyncHandler(async (_req, res) => {
+  const categories = await categoryService.listCategories({ includeInactive: true });
+  res.status(200).json({ success: true, data: categories });
 });
 
 const getAdminOrders = asyncHandler(async (req, res) => {
@@ -166,6 +179,7 @@ const cleanupProductUploads = asyncHandler(async (req, res) => {
 module.exports = {
   getOverview,
   getAdminProducts,
+  getAdminCategories,
   getAdminOrders,
   getAdminOrderById,
   updateAdminOrderStatus,

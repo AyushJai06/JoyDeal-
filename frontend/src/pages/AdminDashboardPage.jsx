@@ -3,6 +3,7 @@ import { useSearchParams } from 'react-router-dom';
 import {
   Boxes,
   FolderTree,
+  Images,
   LayoutDashboard,
   Package,
   Pencil,
@@ -22,11 +23,13 @@ import { AdminOrdersManager } from '../components/AdminOrdersManager';
 import { AdminInventoryManager } from '../components/AdminInventoryManager';
 import { AdminCustomersManager } from '../components/AdminCustomersManager';
 import { AdminCategoriesManager } from '../components/AdminCategoriesManager';
+import { AdminDisplayPanelManager } from '../components/AdminDisplayPanelManager';
 
 const TABS = [
   { id: 'overview', label: 'Overview', icon: LayoutDashboard },
   { id: 'products', label: 'Products', icon: Package },
   { id: 'categories', label: 'Categories', icon: FolderTree },
+  { id: 'display-panel', label: 'Display Panel', icon: Images },
   { id: 'orders', label: 'Orders', icon: ShoppingCart },
   { id: 'customers', label: 'Customers', icon: Users },
   { id: 'inventory', label: 'Inventory', icon: Boxes },
@@ -43,16 +46,23 @@ export function AdminDashboardPage() {
 
   const { data: overview, loading: ovLoading, error: ovErr, refetch: refetchOv } = useFetch(
     () => adminService.getOverview(),
-    []
+    [],
+    { enabled: tab === 'overview' }
   );
+  const needsCategories =
+    tab === 'products' || tab === 'categories' || tab === 'inventory';
   const { data: categories, loading: catLoading, error: catErr, refetch: refetchCats } = useFetch(
     () => categoryService.getAll({ includeInactive: true }),
-    []
+    [],
+    { enabled: needsCategories }
   );
   const { data: productsRes, loading: prodLoading, error: prodErr, refetch: refetchProds } = useFetch(
     () => adminService.getProducts({ limit: 50 }),
-    []
+    [],
+    { enabled: tab === 'products' }
   );
+
+  const refreshOverviewIfActive = () => (tab === 'overview' ? refetchOv() : undefined);
 
   // Category form state
   const [newCat, setNewCat] = useState({ name: '', description: '', image: '' });
@@ -67,7 +77,7 @@ export function AdminDashboardPage() {
       await categoryService.create(newCat);
       setNewCat({ name: '', description: '', image: '' });
       setActionMsg('Category created successfully.');
-      await Promise.all([refetchCats(), refetchOv()]);
+      await refetchCats();
     } catch (err) {
       setActionErr(err.message);
     }
@@ -79,7 +89,7 @@ export function AdminDashboardPage() {
     try {
       await categoryService.remove(id);
       setActionMsg('Category deleted.');
-      await Promise.all([refetchCats(), refetchOv()]);
+      await refetchCats();
     } catch (err) {
       setActionErr(err.message);
     }
@@ -89,7 +99,7 @@ export function AdminDashboardPage() {
     setActionErr('');
     setEditingProduct(null);
     setActionMsg(wasEditing ? 'Product updated successfully.' : 'Product created successfully.');
-    await Promise.all([refetchProds(), refetchCats(), refetchOv()]);
+    await Promise.all([refetchProds(), refetchCats()]);
   };
 
   const handleStartEditProduct = (product) => {
@@ -111,7 +121,7 @@ export function AdminDashboardPage() {
         setEditingProduct(null);
       }
       setActionMsg('Product deleted.');
-      await Promise.all([refetchProds(), refetchCats(), refetchOv()]);
+      await Promise.all([refetchProds(), refetchCats()]);
     } catch (err) {
       setActionErr(err.message);
     }
@@ -309,14 +319,22 @@ export function AdminDashboardPage() {
         />
       )}
 
+      {/* HOMEPAGE DISPLAY PANEL */}
+      {tab === 'display-panel' && <AdminDisplayPanelManager />}
+
       {/* ORDERS MANAGEMENT */}
-      {tab === 'orders' && <AdminOrdersManager onOrderUpdated={refetchOv} />}
+      {tab === 'orders' && <AdminOrdersManager onOrderUpdated={refreshOverviewIfActive} />}
 
       {/* INVENTORY MANAGEMENT */}
-      {tab === 'inventory' && <AdminInventoryManager onInventoryUpdated={refetchOv} />}
+      {tab === 'inventory' && (
+        <AdminInventoryManager
+          categories={categories}
+          onInventoryUpdated={refreshOverviewIfActive}
+        />
+      )}
 
       {/* CUSTOMERS MANAGEMENT */}
-      {tab === 'customers' && <AdminCustomersManager onCustomerUpdated={refetchOv} />}
+      {tab === 'customers' && <AdminCustomersManager onCustomerUpdated={refreshOverviewIfActive} />}
     </div>
   );
 }

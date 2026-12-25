@@ -320,3 +320,20 @@ model InventoryMovement {
   @@index([movementType, createdAt])
   @@index([createdAt])
 }
+
+model DisplaySlide {
+  id           String   @id @default(cuid())
+  imageUrl     String
+  publicId     String
+  title        String?
+  description  String?
+  buttonText   String?
+  buttonUrl    String?
+  isActive     Boolean  @default(true)
+  displayOrder Int      @default(0)
+  altText      String?
+  createdAt    DateTime @default(now())
+  updatedAt    DateTime @updatedAt
+
+  @@index([isActive, displayOrder, createdAt])
+}

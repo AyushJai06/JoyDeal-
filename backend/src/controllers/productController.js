@@ -22,8 +22,13 @@ const createProduct = asyncHandler(async (req, res) => {
 });
 
 const updateProduct = asyncHandler(async (req, res) => {
-  const product = await productService.updateProduct(req.params.id, req.body);
-  res.status(200).json({ success: true, message: 'Product updated.', data: product });
+  const { cloudinaryCleanup, ...product } = await productService.updateProduct(req.params.id, req.body);
+  res.status(200).json({
+    success: true,
+    message: 'Product updated.',
+    data: product,
+    cloudinaryCleanup,
+  });
 });
 
 const deleteProduct = asyncHandler(async (req, res) => {

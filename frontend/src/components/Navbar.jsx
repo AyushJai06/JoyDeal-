@@ -11,9 +11,6 @@ const NAV_LINKS = [
   { label: 'Categories', to: '/categories' },
   { label: 'Custom Frames', to: '/shop?category=customized-photo-frames' },
   { label: 'Motivational', to: '/shop?category=motivational-photo-frames' },
-  { label: 'Postcards', to: '/shop?category=postcards' },
-  { label: 'Wallpapers', to: '/shop?category=wallpapers' },
-  { label: 'Banners', to: '/shop?category=banners' },
 ];
 
 export function Navbar() {
@@ -26,10 +23,10 @@ export function Navbar() {
   return (
     <>
       {/* Announcement Bar */}
-      <div className="bg-charcoal text-white text-[11px] font-medium uppercase tracking-[0.16em] py-2 px-4 text-center">
+      <div className="bg-[#000000] text-white text-[11px] font-medium uppercase tracking-[0.16em] py-2 px-4 text-center">
         <span className="inline-flex items-center gap-2">
           <Sparkles className="w-3.5 h-3.5 text-gold shrink-0" />
-          Crafted to order in India · Archival 300 GSM prints · Free shipping on prepaid orders above ₹699
+          Crafted to order in India · Archival 300 GSM prints · Free shipping on orders above ₹699
         </span>
       </div>
 

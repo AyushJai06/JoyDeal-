@@ -1,9 +1,8 @@
 const asyncHandler = require('../utils/asyncHandler');
 const categoryService = require('../services/categoryService');
 
-const getCategories = asyncHandler(async (req, res) => {
-  const includeInactive = req.query.includeInactive === 'true' && req.user?.role === 'ADMIN';
-  const categories = await categoryService.listCategories({ includeInactive });
+const getCategories = asyncHandler(async (_req, res) => {
+  const categories = await categoryService.listCategories();
   res.status(200).json({ success: true, data: categories });
 });
 
