@@ -51,6 +51,74 @@ class MemoryRateLimitStore {
   }
 }
 
+/**
+ * Optional shared distributed rate-limit store backed by Upstash Redis REST API.
+ * Requires UPSTASH_REDIS_REST_URL and UPSTASH_REDIS_REST_TOKEN; uses native
+ * fetch without adding unconfigured external dependencies.
+ */
+class UpstashRestRateLimitStore {
+  constructor({
+    restUrl,
+    restToken,
+    prefix = 'joydeal:rl:',
+    fetchImpl = (...args) => fetch(...args),
+  }) {
+    this.restUrl = String(restUrl || '').replace(/\/+$/, '');
+    this.restToken = String(restToken || '').trim();
+    this.prefix = prefix;
+    this.fetchImpl = fetchImpl;
+  }
+
+  async increment(key, windowMs) {
+    if (!this.restUrl || !this.restToken) {
+      throw new Error('Upstash Redis REST credentials are not configured.');
+    }
+
+    const redisKey = `${this.prefix}${key}`;
+    const response = await this.fetchImpl(`${this.restUrl}/pipeline`, {
+      method: 'POST',
+      headers: {
+        Authorization: `Bearer ${this.restToken}`,
+        'Content-Type': 'application/json',
+      },
+      body: JSON.stringify([
+        ['INCR', redisKey],
+        ['PTTL', redisKey],
+      ]),
+    });
+
+    if (!response.ok) {
+      throw new Error(`Upstash REST rate limit failed with status ${response.status}.`);
+    }
+
+    const payload = await response.json();
+    const count = Number(payload?.[0]?.result || 0);
+    let ttlMs = Number(payload?.[1]?.result ?? -1);
+
+    if (count === 1 || ttlMs < 0) {
+      await this.fetchImpl(`${this.restUrl}/pexpire/${encodeURIComponent(redisKey)}/${windowMs}`, {
+        method: 'POST',
+        headers: { Authorization: `Bearer ${this.restToken}` },
+      }).catch(() => {});
+      ttlMs = windowMs;
+    }
+
+    return {
+      count,
+      resetAt: Date.now() + Math.max(1000, ttlMs),
+    };
+  }
+}
+
+function createDefaultRateLimitStore() {
+  const restUrl = String(process.env.UPSTASH_REDIS_REST_URL || '').trim();
+  const restToken = String(process.env.UPSTASH_REDIS_REST_TOKEN || '').trim();
+  if (restUrl && restToken) {
+    return new UpstashRestRateLimitStore({ restUrl, restToken });
+  }
+  return new MemoryRateLimitStore();
+}
+
 function getClientIp(req) {
   const raw = req.ip || req.socket?.remoteAddress || 'unknown';
   return String(raw).trim() || 'unknown';
@@ -92,7 +160,7 @@ function createRateLimiter({
   };
 }
 
-function createAuthAndUploadRateLimiters({ store = new MemoryRateLimitStore() } = {}) {
+function createAuthAndUploadRateLimiters({ store = createDefaultRateLimitStore() } = {}) {
   const FIFTEEN_MIN_MS = 15 * 60 * 1000;
   const ONE_HOUR_MS = 60 * 60 * 1000;
 
@@ -143,6 +211,8 @@ const defaultLimiters = createAuthAndUploadRateLimiters();
 
 module.exports = {
   MemoryRateLimitStore,
+  UpstashRestRateLimitStore,
+  createDefaultRateLimitStore,
   getClientIp,
   createRateLimiter,
   createAuthAndUploadRateLimiters,

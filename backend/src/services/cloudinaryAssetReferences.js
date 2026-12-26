@@ -31,7 +31,14 @@ async function withCloudinaryAssetReferenceLock(db = prisma, publicIds = [], cal
 }
 
 async function isCloudinaryAssetReferenced(db, publicId) {
-  const [productImages, displaySlides, customizations, orderSnapshots, orderProductImages] = await Promise.all([
+  const [
+    productImages,
+    displaySlides,
+    customizations,
+    orderSnapshots,
+    orderProductImages,
+    categoryThumbnails,
+  ] = await Promise.all([
     db.productImage.count({ where: { publicId } }),
     db.displaySlide.count({ where: { publicId } }),
     db.customization.count({ where: { publicId } }),
@@ -41,9 +48,21 @@ async function isCloudinaryAssetReferenced(db, publicId) {
     // OrderItem stores a historical product image URL instead of its publicId.
     // A conservative substring check keeps those snapshots renderable as well.
     db.orderItem.count({ where: { imageUrl: { contains: publicId } } }),
+    // Preserve Cloudinary thumbnails attached to Category cards.
+    typeof db.category?.count === 'function'
+      ? db.category.count({ where: { image: { contains: publicId } } })
+      : 0,
   ]);
 
-  return productImages + displaySlides + customizations + orderSnapshots + orderProductImages > 0;
+  return (
+    productImages +
+      displaySlides +
+      customizations +
+      orderSnapshots +
+      orderProductImages +
+      categoryThumbnails >
+    0
+  );
 }
 
 module.exports = {

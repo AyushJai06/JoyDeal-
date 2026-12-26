@@ -15,9 +15,16 @@ function createReferenceDb() {
     slides: [],
     customizations: [],
     orderSnapshots: [],
+    categories: [],
   };
   const db = {
     references,
+    category: {
+      async count({ where }) {
+        const fragment = where?.image?.contains;
+        return references.categories.filter((item) => item.image?.includes(fragment)).length;
+      },
+    },
     productImage: {
       async count({ where }) {
         return references.productImages.filter((item) => item.publicId === where.publicId).length;
@@ -294,4 +301,26 @@ test('cartValidator enforces environment-scoped customization publicIds via uplo
       delete require.cache[require.resolve(mod)];
     }
   }
+});
+
+test('product cleanup preserves a Cloudinary image referenced as a Category thumbnail', async () => {
+  const db = createReferenceDb();
+  const catThumbId = 'joydeal/products/english-quote-thumb';
+  db.references.categories.push({
+    image: `https://res.cloudinary.com/demo/image/upload/v1/${catThumbId}.png`,
+  });
+
+  const deleted = [];
+  const result = await deleteProductCloudinaryAssets([catThumbId], {
+    db,
+    destroyAsset: async (id) => {
+      deleted.push(id);
+      return { result: 'ok' };
+    },
+  });
+
+  assert.equal(deleted.length, 0);
+  assert.equal(result.requested, 1);
+  assert.equal(result.preserved, 1);
+  assert.equal(result.deleted, 0);
 });

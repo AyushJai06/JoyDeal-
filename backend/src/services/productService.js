@@ -62,6 +62,7 @@ function createProductService({ db = prisma } = {}) {
       search,
       minPrice,
       maxPrice,
+      isActive,
       sort = 'newest',
       includeInactive = false,
       page = 1,
@@ -81,10 +82,24 @@ function createProductService({ db = prisma } = {}) {
           ? { OR: [{ slug: String(category) }, { id: String(category) }] }
           : {}),
       };
-    } else if (category) {
-      where.category = {
-        OR: [{ slug: String(category) }, { id: String(category) }],
-      };
+    } else {
+      if (category) {
+        where.category = {
+          OR: [{ slug: String(category) }, { id: String(category) }],
+        };
+      }
+      if (isActive !== undefined && isActive !== '') {
+        const normalizedStatus = String(isActive).trim().toLowerCase();
+        if (normalizedStatus === 'true' || normalizedStatus === 'active') {
+          where.isActive = true;
+        } else if (
+          normalizedStatus === 'false' ||
+          normalizedStatus === 'hidden' ||
+          normalizedStatus === 'inactive'
+        ) {
+          where.isActive = false;
+        }
+      }
     }
 
     if (search && String(search).trim()) {

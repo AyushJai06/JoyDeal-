@@ -4,6 +4,9 @@ const http = require('node:http');
 const express = require('express');
 const { securityHeaders } = require('../src/middleware/securityHeadersMiddleware');
 const {
+  MemoryRateLimitStore,
+  UpstashRestRateLimitStore,
+  createDefaultRateLimitStore,
   createRateLimiter,
   createAuthAndUploadRateLimiters,
 } = require('../src/middleware/rateLimitMiddleware');
@@ -167,5 +170,51 @@ test('rate limiter fails open cleanly if store throws an error', async () => {
     assert.equal(res.status, 200);
   } finally {
     await close();
+  }
+});
+
+test('UpstashRestRateLimitStore uses pipeline INCR/PEXPIRE when configured and falls back cleanly when unset', async () => {
+  const prevUrl = process.env.UPSTASH_REDIS_REST_URL;
+  const prevToken = process.env.UPSTASH_REDIS_REST_TOKEN;
+  delete process.env.UPSTASH_REDIS_REST_URL;
+  delete process.env.UPSTASH_REDIS_REST_TOKEN;
+  assert.ok(createDefaultRateLimitStore() instanceof MemoryRateLimitStore);
+
+  try {
+    const calls = [];
+    let count = 0;
+    const upstashStore = new UpstashRestRateLimitStore({
+      restUrl: 'https://mock-upstash.example.com/',
+      restToken: 'mock-token',
+      fetchImpl: async (url, opts) => {
+        calls.push({ url, opts });
+        if (url.endsWith('/pipeline')) {
+          count += 1;
+          return {
+            ok: true,
+            status: 200,
+            json: async () => [{ result: count }, { result: count === 1 ? -1 : 50000 }],
+          };
+        }
+        return { ok: true, status: 200, json: async () => ({ result: 1 }) };
+      },
+    });
+
+    const first = await upstashStore.increment('login:test', 60000);
+    assert.equal(first.count, 1);
+    assert.equal(calls.length, 2); // pipeline + pexpire on first increment
+
+    const second = await upstashStore.increment('login:test', 60000);
+    assert.equal(second.count, 2);
+    assert.equal(calls.length, 3); // pipeline only when TTL is active
+
+    process.env.UPSTASH_REDIS_REST_URL = 'https://mock-upstash.example.com';
+    process.env.UPSTASH_REDIS_REST_TOKEN = 'mock-token';
+    assert.ok(createDefaultRateLimitStore() instanceof UpstashRestRateLimitStore);
+  } finally {
+    if (prevUrl === undefined) delete process.env.UPSTASH_REDIS_REST_URL;
+    else process.env.UPSTASH_REDIS_REST_URL = prevUrl;
+    if (prevToken === undefined) delete process.env.UPSTASH_REDIS_REST_TOKEN;
+    else process.env.UPSTASH_REDIS_REST_TOKEN = prevToken;
   }
 });

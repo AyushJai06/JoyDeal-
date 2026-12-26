@@ -37,6 +37,10 @@ export function AuthProvider({ children }) {
     return createdUser;
   };
 
+  const updateUserState = (nextUser) => {
+    setUser((prev) => (nextUser ? { ...(prev || {}), ...nextUser } : null));
+  };
+
   const logout = () => {
     localStorage.removeItem('joydeal_token');
     try {
@@ -53,7 +57,17 @@ export function AuthProvider({ children }) {
   };
 
   return (
-    <AuthContext.Provider value={{ user, loading, login, register, logout, isAdmin: user?.role === 'ADMIN' }}>
+    <AuthContext.Provider
+      value={{
+        user,
+        loading,
+        login,
+        register,
+        logout,
+        updateUserState,
+        isAdmin: user?.role === 'ADMIN',
+      }}
+    >
       {children}
     </AuthContext.Provider>
   );

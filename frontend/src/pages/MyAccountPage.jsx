@@ -1,4 +1,4 @@
-import { useState } from 'react';
+import { useEffect, useState } from 'react';
 import { Link, Navigate } from 'react-router-dom';
 import { LogOut, MapPin, Package, Pencil, Plus, Shield, Trash2, User } from 'lucide-react';
 import { useAuth } from '../context/AuthContext';
@@ -20,13 +20,34 @@ const EMPTY_ADDR = {
 };
 
 export function MyAccountPage() {
-  const { user, loading, isAdmin, logout } = useAuth();
+  const { user, loading, isAdmin, logout, updateUserState } = useAuth();
+  const {
+    data: profile,
+    refetch: refetchProfile,
+  } = useFetch(() => (user ? userService.getProfile() : Promise.resolve(null)), [user?.id]);
   const {
     data: addresses,
     loading: addrLoading,
     error: addrErr,
     refetch: refetchAddresses,
   } = useFetch(() => (user ? userService.getAddresses() : Promise.resolve([])), [user?.id]);
+
+  const activeUser = profile || user;
+
+  const [editingProfile, setEditingProfile] = useState(false);
+  const [profileForm, setProfileForm] = useState({ name: '', phone: '' });
+  const [savingProfile, setSavingProfile] = useState(false);
+  const [profileMsg, setProfileMsg] = useState('');
+  const [profileErr, setProfileErr] = useState('');
+
+  useEffect(() => {
+    if (activeUser && !editingProfile) {
+      setProfileForm({
+        name: activeUser.name || '',
+        phone: activeUser.phone || '',
+      });
+    }
+  }, [activeUser, editingProfile]);
 
   const [showForm, setShowForm] = useState(false);
   const [editingId, setEditingId] = useState(null);
@@ -37,6 +58,37 @@ export function MyAccountPage() {
 
   if (loading) return <LoadingSpinner label="Loading account..." />;
   if (!user) return <Navigate to="/login" replace />;
+
+  const startProfileEdit = () => {
+    setProfileErr('');
+    setProfileMsg('');
+    setProfileForm({
+      name: activeUser?.name || '',
+      phone: activeUser?.phone || '',
+    });
+    setEditingProfile(true);
+  };
+
+  const handleSaveProfile = async (e) => {
+    e.preventDefault();
+    setSavingProfile(true);
+    setProfileErr('');
+    setProfileMsg('');
+    try {
+      const updated = await userService.updateProfile({
+        name: profileForm.name,
+        phone: profileForm.phone,
+      });
+      updateUserState(updated);
+      setEditingProfile(false);
+      setProfileMsg('Profile updated successfully.');
+      await refetchProfile();
+    } catch (e2) {
+      setProfileErr(e2.message || 'Unable to update profile.');
+    } finally {
+      setSavingProfile(false);
+    }
+  };
 
   const startNew = () => {
     setErr('');
@@ -106,8 +158,8 @@ export function MyAccountPage() {
           <p className="text-[11px] font-semibold uppercase tracking-[0.2em] text-gold-dark">
             My Account
           </p>
-          <h1 className="font-serif text-4xl sm:text-5xl font-medium mt-1">{user.name}</h1>
-          <p className="text-sm text-muted">{user.email}</p>
+          <h1 className="font-serif text-4xl sm:text-5xl font-medium mt-1">{activeUser?.name}</h1>
+          <p className="text-sm text-muted">{activeUser?.email}</p>
         </div>
         <button onClick={logout} className="btn-outline py-2 px-4">
           <LogOut className="w-4 h-4" /> Logout
@@ -115,13 +167,94 @@ export function MyAccountPage() {
       </div>
 
       <div className="grid sm:grid-cols-2 gap-5">
-        <div className="bg-surface border border-sand p-6 space-y-2">
-          <User className="w-5 h-5 text-gold" />
-          <h2 className="font-serif text-2xl">Profile Details</h2>
-          <p className="text-xs text-muted">
-            Role: <strong className="text-charcoal">{user.role}</strong>
-          </p>
-          <p className="text-xs text-muted">Phone: {user.phone || 'Not provided'}</p>
+        <div className="bg-surface border border-sand p-6 space-y-3">
+          <div className="flex items-start justify-between gap-3">
+            <div className="space-y-1">
+              <User className="w-5 h-5 text-gold" />
+              <h2 className="font-serif text-2xl">Profile Details</h2>
+            </div>
+            {!editingProfile && (
+              <button
+                type="button"
+                onClick={startProfileEdit}
+                className="btn-outline py-1.5 px-3 text-xs"
+              >
+                <Pencil className="w-3.5 h-3.5" /> Edit
+              </button>
+            )}
+          </div>
+
+          {profileMsg && (
+            <div className="bg-green-50 border border-forest/30 text-forest px-3 py-2 text-xs font-medium">
+              {profileMsg}
+            </div>
+          )}
+          {profileErr && <ErrorMessage message={profileErr} />}
+
+          {editingProfile ? (
+            <form onSubmit={handleSaveProfile} className="space-y-3 pt-1">
+              <div>
+                <label className="block text-[11px] font-semibold uppercase tracking-wider text-muted mb-1">
+                  Full Name
+                </label>
+                <input
+                  required
+                  minLength={2}
+                  maxLength={80}
+                  value={profileForm.name}
+                  onChange={(e) => setProfileForm((prev) => ({ ...prev, name: e.target.value }))}
+                  disabled={savingProfile}
+                  className="input-field w-full"
+                />
+              </div>
+              <div>
+                <label className="block text-[11px] font-semibold uppercase tracking-wider text-muted mb-1">
+                  Phone Number
+                </label>
+                <input
+                  type="tel"
+                  placeholder="10 to 15 digit phone number"
+                  value={profileForm.phone}
+                  onChange={(e) => setProfileForm((prev) => ({ ...prev, phone: e.target.value }))}
+                  disabled={savingProfile}
+                  className="input-field w-full"
+                />
+              </div>
+              <p className="text-[11px] text-muted">
+                Email (<span className="font-medium text-charcoal">{activeUser?.email}</span>) and Role (
+                <span className="font-medium text-charcoal">{activeUser?.role}</span>) are read-only.
+              </p>
+              <div className="flex flex-wrap gap-2.5 pt-1">
+                <button type="submit" disabled={savingProfile} className="btn-primary py-2 px-4 text-xs">
+                  {savingProfile ? 'Saving...' : 'Save Profile'}
+                </button>
+                <button
+                  type="button"
+                  disabled={savingProfile}
+                  onClick={() => {
+                    setEditingProfile(false);
+                    setProfileErr('');
+                  }}
+                  className="btn-outline py-2 px-4 text-xs"
+                >
+                  Cancel
+                </button>
+              </div>
+            </form>
+          ) : (
+            <div className="space-y-1 text-xs text-muted">
+              <p>
+                Name: <strong className="text-charcoal">{activeUser?.name}</strong>
+              </p>
+              <p>
+                Email: <strong className="text-charcoal">{activeUser?.email}</strong>
+              </p>
+              <p>Phone: {activeUser?.phone || 'Not provided'}</p>
+              <p>
+                Role: <strong className="text-charcoal">{activeUser?.role}</strong>
+              </p>
+            </div>
+          )}
         </div>
 
         <Link

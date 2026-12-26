@@ -1,5 +1,20 @@
 const asyncHandler = require('../utils/asyncHandler');
 const addressService = require('../services/addressService');
+const userService = require('../services/userService');
+
+const getProfile = asyncHandler(async (req, res) => {
+  const user = await userService.getUserProfile(req.user.id);
+  res.status(200).json({ success: true, data: { user } });
+});
+
+const updateProfile = asyncHandler(async (req, res) => {
+  const user = await userService.updateUserProfile(req.user.id, req.body);
+  res.status(200).json({
+    success: true,
+    message: 'Profile updated successfully.',
+    data: { user },
+  });
+});
 
 const listAddresses = asyncHandler(async (req, res) => {
   const addresses = await addressService.listUserAddresses(req.user.id);
@@ -22,6 +37,8 @@ const deleteAddress = asyncHandler(async (req, res) => {
 });
 
 module.exports = {
+  getProfile,
+  updateProfile,
   listAddresses,
   createAddress,
   updateAddress,

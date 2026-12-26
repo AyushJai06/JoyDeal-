@@ -79,11 +79,17 @@ function createProductDb() {
       return false;
     }
     if (Array.isArray(where.OR)) {
-      const matchesOr = where.OR.some(
-        (clause) =>
-          (clause.id && product.id === clause.id) ||
-          (clause.slug && product.slug === clause.slug)
-      );
+      const matchesOr = where.OR.some((clause) => {
+        if (clause.id && product.id === clause.id) return true;
+        if (clause.slug && product.slug === clause.slug) return true;
+        for (const field of ['name', 'description', 'sku']) {
+          if (clause[field]?.contains) {
+            const needle = String(clause[field].contains).toLowerCase();
+            if (String(product[field] || '').toLowerCase().includes(needle)) return true;
+          }
+        }
+        return false;
+      });
       if (!matchesOr) return false;
     }
     return true;
@@ -171,5 +177,32 @@ test('admin listing with includeInactive=true preserves products across active a
   assert.deepEqual(
     adminHiddenCat.items.map((item) => item.id),
     ['prod-hidden-cat']
+  );
+
+  const adminBySku = await service.listProducts({
+    includeInactive: true,
+    search: 'JD-INA-001',
+  });
+  assert.deepEqual(
+    adminBySku.items.map((item) => item.id),
+    ['prod-inactive']
+  );
+
+  const adminOnlyActive = await service.listProducts({
+    includeInactive: true,
+    isActive: 'true',
+  });
+  assert.deepEqual(
+    adminOnlyActive.items.map((item) => item.id),
+    ['prod-visible', 'prod-hidden-cat']
+  );
+
+  const adminOnlyHidden = await service.listProducts({
+    includeInactive: true,
+    isActive: 'false',
+  });
+  assert.deepEqual(
+    adminOnlyHidden.items.map((item) => item.id),
+    ['prod-inactive']
   );
 });

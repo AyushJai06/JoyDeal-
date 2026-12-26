@@ -3,6 +3,8 @@ import {
   ChevronDown,
   ChevronRight,
   ImageOff,
+  ImagePlus,
+  Loader2,
   PackageOpen,
   Pencil,
   RefreshCw,
@@ -286,6 +288,8 @@ export function AdminCategoriesManager({
   const [editingCategory, setEditingCategory] = useState(null);
   const [editError, setEditError] = useState('');
   const [savingCategory, setSavingCategory] = useState(false);
+  const [uploadingImage, setUploadingImage] = useState(false);
+  const categoryFileInputRef = useRef(null);
 
   const mountedRef = useRef(true);
   const inFlightRef = useRef(new Map());
@@ -371,7 +375,39 @@ export function AdminCategoriesManager({
       name: category.name || '',
       description: category.description || '',
       image: category.image || '',
+      isActive: category.isActive !== false,
     });
+  };
+
+  const handleCategoryImageUpload = async (event) => {
+    const file = event.target.files?.[0];
+    event.target.value = '';
+    if (!file) return;
+
+    const allowed = new Set(['image/jpeg', 'image/png', 'image/webp', 'image/avif']);
+    if (!allowed.has(file.type)) {
+      setEditError('Category thumbnail must be JPEG, PNG, WebP, or AVIF.');
+      return;
+    }
+    if (file.size === 0 || file.size > 4 * 1024 * 1024) {
+      setEditError('Category thumbnail must be 4 MB or smaller.');
+      return;
+    }
+
+    setEditError('');
+    setUploadingImage(true);
+    try {
+      const uploaded = await adminService.uploadProductImage(file);
+      if (editingCategory) {
+        setEditingCategory((prev) => ({ ...prev, image: uploaded.imageUrl }));
+      } else {
+        onChangeNewCat({ ...newCat, image: uploaded.imageUrl });
+      }
+    } catch (err) {
+      setEditError(err?.message || 'Unable to upload category thumbnail.');
+    } finally {
+      setUploadingImage(false);
+    }
   };
 
   const saveCategory = async (event) => {
@@ -384,6 +420,7 @@ export function AdminCategoriesManager({
         name: editingCategory.name,
         description: editingCategory.description,
         image: editingCategory.image,
+        isActive: editingCategory.isActive,
       });
       setEditingCategory(null);
       await onRetry?.();
@@ -468,16 +505,61 @@ export function AdminCategoriesManager({
             : onChangeNewCat({ ...newCat, description: e.target.value })}
           className="input-field"
         />
-        <input
-          aria-label="Image URL (optional)"
-          placeholder="Image URL (opt)"
-          value={editingCategory ? editingCategory.image : newCat.image}
-          onChange={(e) => editingCategory
-            ? setEditingCategory({ ...editingCategory, image: e.target.value })
-            : onChangeNewCat({ ...newCat, image: e.target.value })}
-          className="input-field"
-        />
-        <button type="submit" disabled={savingCategory} className="btn-primary py-2.5 disabled:opacity-60">
+        <div className="sm:col-span-2 flex items-center gap-2">
+          <input
+            aria-label="Image URL (optional)"
+            placeholder="Image URL or upload →"
+            value={editingCategory ? editingCategory.image : newCat.image}
+            onChange={(e) => editingCategory
+              ? setEditingCategory({ ...editingCategory, image: e.target.value })
+              : onChangeNewCat({ ...newCat, image: e.target.value })}
+            className="input-field flex-1 min-w-0"
+          />
+          <input
+            ref={categoryFileInputRef}
+            type="file"
+            accept="image/jpeg,image/png,image/webp,image/avif"
+            className="hidden"
+            onChange={handleCategoryImageUpload}
+          />
+          <button
+            type="button"
+            disabled={uploadingImage || savingCategory}
+            onClick={() => categoryFileInputRef.current?.click()}
+            className="inline-flex items-center gap-1.5 px-3 py-2.5 text-xs font-medium border border-sand bg-ivory text-charcoal hover:border-charcoal transition-colors shrink-0 disabled:opacity-50"
+          >
+            {uploadingImage ? (
+              <Loader2 className="w-3.5 h-3.5 animate-spin" />
+            ) : (
+              <ImagePlus className="w-3.5 h-3.5" />
+            )}
+            Upload
+          </button>
+          {(editingCategory ? editingCategory.image : newCat.image) && (
+            <img
+              src={editingCategory ? editingCategory.image : newCat.image}
+              alt="Category preview"
+              className="w-10 h-10 object-cover border border-sand bg-ivory shrink-0"
+            />
+          )}
+        </div>
+        {editingCategory && (
+          <label className="sm:col-span-3 inline-flex items-center gap-2 text-xs text-charcoal">
+            <input
+              type="checkbox"
+              checked={editingCategory.isActive !== false}
+              onChange={(e) =>
+                setEditingCategory({ ...editingCategory, isActive: e.target.checked })
+              }
+            />
+            Category Active (visible on storefront)
+          </label>
+        )}
+        <button
+          type="submit"
+          disabled={savingCategory || uploadingImage}
+          className="btn-primary py-2.5 disabled:opacity-60"
+        >
           {savingCategory ? 'Saving...' : editingCategory ? 'Save Category' : 'Add Category'}
         </button>
       </form>

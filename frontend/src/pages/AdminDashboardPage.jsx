@@ -6,19 +6,17 @@ import {
   Images,
   LayoutDashboard,
   Package,
-  Pencil,
   ShoppingCart,
-  Trash2,
   Users,
 } from 'lucide-react';
 import { useFetch } from '../hooks/useFetch';
 import { adminService } from '../services/adminService';
 import { categoryService } from '../services/categoryService';
 import { productService } from '../services/productService';
-import { formatINR } from '../services/api';
 import { LoadingSpinner } from '../components/LoadingSpinner';
 import { ErrorMessage } from '../components/ErrorMessage';
 import { AdminProductForm } from '../components/AdminProductForm';
+import { AdminProductsManager } from '../components/AdminProductsManager';
 import { AdminOrdersManager } from '../components/AdminOrdersManager';
 import { AdminInventoryManager } from '../components/AdminInventoryManager';
 import { AdminCustomersManager } from '../components/AdminCustomersManager';
@@ -56,11 +54,7 @@ export function AdminDashboardPage() {
     [],
     { enabled: needsCategories }
   );
-  const { data: productsRes, loading: prodLoading, error: prodErr, refetch: refetchProds } = useFetch(
-    () => adminService.getProducts({ limit: 50 }),
-    [],
-    { enabled: tab === 'products' }
-  );
+  const [productsRefreshTick, setProductsRefreshTick] = useState(0);
 
   const refreshOverviewIfActive = () => (tab === 'overview' ? refetchOv() : undefined);
 
@@ -99,7 +93,8 @@ export function AdminDashboardPage() {
     setActionErr('');
     setEditingProduct(null);
     setActionMsg(wasEditing ? 'Product updated successfully.' : 'Product created successfully.');
-    await Promise.all([refetchProds(), refetchCats()]);
+    setProductsRefreshTick((tick) => tick + 1);
+    await refetchCats();
   };
 
   const handleStartEditProduct = (product) => {
@@ -121,7 +116,8 @@ export function AdminDashboardPage() {
         setEditingProduct(null);
       }
       setActionMsg('Product deleted.');
-      await Promise.all([refetchProds(), refetchCats()]);
+      setProductsRefreshTick((tick) => tick + 1);
+      await refetchCats();
     } catch (err) {
       setActionErr(err.message);
     }
@@ -216,92 +212,13 @@ export function AdminDashboardPage() {
             }}
           />
 
-          {prodLoading && <LoadingSpinner />}
-          {prodErr && <ErrorMessage message={prodErr} onRetry={refetchProds} />}
-          {!prodLoading && (
-            <div className="bg-surface border border-sand overflow-x-auto">
-              <table className="w-full text-xs text-left">
-                <thead className="bg-ivory border-b border-sand uppercase tracking-wider text-muted">
-                  <tr>
-                    <th className="p-3">Image</th>
-                    <th className="p-3">Product</th>
-                    <th className="p-3">SKU</th>
-                    <th className="p-3">Category</th>
-                    <th className="p-3">Price</th>
-                    <th className="p-3">Stock</th>
-                    <th className="p-3">Status</th>
-                    <th className="p-3 text-right">Actions</th>
-                  </tr>
-                </thead>
-                <tbody className="divide-y divide-sand/70">
-                  {(productsRes?.items || []).map((p) => {
-                    const primaryImg =
-                      p.images?.find((img) => img.isPrimary)?.imageUrl || p.images?.[0]?.imageUrl;
-                    const imageCount = p.images?.length || 0;
-
-                    return (
-                      <tr key={p.id} className={editingProduct?.id === p.id ? 'bg-gold-soft/40' : ''}>
-                        <td className="p-3">
-                          <div className="flex items-center gap-2">
-                            <div className="w-11 h-14 bg-sand/40 overflow-hidden border border-sand shrink-0">
-                              {primaryImg ? (
-                                <img
-                                  src={primaryImg}
-                                  alt={p.name}
-                                  className="w-full h-full object-cover"
-                                />
-                              ) : (
-                                <div className="w-full h-full flex items-center justify-center text-[9px] text-muted">
-                                  None
-                                </div>
-                              )}
-                            </div>
-                            <span className="text-[10px] font-mono text-muted">
-                              {imageCount} img{imageCount === 1 ? '' : 's'}
-                            </span>
-                          </div>
-                        </td>
-                        <td className="p-3 font-medium">{p.name}</td>
-                        <td className="p-3 font-mono text-muted">{p.sku}</td>
-                        <td className="p-3">{p.category?.name}</td>
-                        <td className="p-3 tabular-nums">
-                          {formatINR(p.discountPrice || p.price)}
-                        </td>
-                        <td className="p-3 tabular-nums">{p.stock}</td>
-                        <td className="p-3">
-                          <span
-                            className={`inline-block px-2 py-0.5 text-[10px] font-semibold uppercase tracking-wider ${
-                              p.isActive
-                                ? 'bg-green-50 text-forest border border-forest/20'
-                                : 'bg-sand/50 text-muted border border-sand'
-                            }`}
-                          >
-                            {p.isActive ? 'Active' : 'Hidden'}
-                          </span>
-                        </td>
-                        <td className="p-3 text-right space-x-3 whitespace-nowrap">
-                          <button
-                            type="button"
-                            onClick={() => handleStartEditProduct(p)}
-                            className="text-charcoal hover:text-gold-dark hover:underline inline-flex items-center gap-1"
-                          >
-                            <Pencil className="w-3.5 h-3.5" /> Edit
-                          </button>
-                          <button
-                            type="button"
-                            onClick={() => handleDeleteProduct(p)}
-                            className="text-crimson hover:underline inline-flex items-center gap-1"
-                          >
-                            <Trash2 className="w-3.5 h-3.5" /> Delete
-                          </button>
-                        </td>
-                      </tr>
-                    );
-                  })}
-                </tbody>
-              </table>
-            </div>
-          )}
+          <AdminProductsManager
+            categories={categories || []}
+            editingProductId={editingProduct?.id || null}
+            refreshTick={productsRefreshTick}
+            onEditProduct={handleStartEditProduct}
+            onDeleteProduct={handleDeleteProduct}
+          />
         </div>
       )}
 
