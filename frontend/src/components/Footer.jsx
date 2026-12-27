@@ -52,11 +52,6 @@ export function Footer() {
             <br />
             Mon – Sat, 10 AM – 7 PM IST
           </p>
-          <div className="pt-4">
-            <Link to="/admin" className="text-xs uppercase tracking-widest text-gold hover:underline">
-              Admin Portal
-            </Link>
-          </div>
         </div>
       </div>
 
