@@ -6,9 +6,9 @@ import { displayPanelService } from '../services/displayPanelService';
 const unsplashImage = (photoId, width) =>
   `https://images.unsplash.com/${photoId}?auto=format&fit=crop&w=${width}&q=80`;
 
-const FALLBACK_TITLE = 'Curated Walls. Timeless Stories.';
+const FALLBACK_TITLE = 'Make Your Walls Tell Your Story.';
 const FALLBACK_DESCRIPTION =
-  'Gallery-grade customized photo frames, motivational framed prints, collector postcards, bespoke wallpapers, and crisp event banners — crafted for Indian spaces.';
+  'Personalized photo frames, archival 300 GSM motivational prints, collector postcards, bespoke wallpapers, and crisp event banners — crafted to order in India.';
 
 const slidePhotos = [
   {
@@ -194,7 +194,8 @@ export function HeroBanner() {
         );
       })}
 
-      <div className="absolute inset-0 bg-gradient-to-t from-charcoal/90 via-charcoal/40 to-transparent" />
+      <div className="absolute inset-0 bg-gradient-to-t from-charcoal/90 via-charcoal/40 to-charcoal/15" />
+      <div className="absolute inset-0 bg-gradient-to-r from-charcoal/80 via-charcoal/35 to-transparent" />
 
       <div
         className="absolute z-20 flex items-center gap-2 rounded-full border border-white/20 bg-black/35 px-2 py-1.5 backdrop-blur-sm"
@@ -251,16 +252,21 @@ export function HeroBanner() {
             </p>
           )}
           {slide.isFallback ? (
-            <div className="flex flex-wrap gap-3 pt-2">
-              <Link to="/shop" className="btn-gold">
-                Explore Collection <ArrowRight className="w-4 h-4" />
-              </Link>
-              <Link
-                to="/shop?category=customized-photo-frames"
-                className="inline-flex items-center gap-2 border border-white/65 text-white px-6 py-3 text-xs font-semibold uppercase tracking-[0.14em] hover:bg-white hover:text-charcoal transition-colors"
-              >
-                Custom Photo Frames
-              </Link>
+            <div className="space-y-4 pt-2">
+              <div className="flex flex-wrap gap-3">
+                <Link to="/shop" className="btn-gold">
+                  Shop Now <ArrowRight className="w-4 h-4" />
+                </Link>
+                <Link
+                  to="/categories"
+                  className="inline-flex items-center gap-2 border border-white/65 text-white px-6 py-3 text-xs font-semibold uppercase tracking-[0.14em] hover:bg-white hover:text-charcoal transition-colors"
+                >
+                  Explore Collections
+                </Link>
+              </div>
+              <p className="text-[11px] uppercase tracking-[0.16em] text-white/70">
+                300 GSM Matte Stock · Shatterproof Acrylic Front · Free Prepaid Delivery Above ₹499
+              </p>
             </div>
           ) : hasSlideButton && (
             <div className="flex flex-wrap gap-3 pt-2">
