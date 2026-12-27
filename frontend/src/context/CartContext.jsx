@@ -10,6 +10,8 @@ const EMPTY_CART = {
   shippingCost: 0,
   freeShippingRemaining: 0,
   estimatedTotal: 0,
+  shippingByMethod: null,
+  shippingPolicy: null,
   hasStockIssues: false,
 };
 

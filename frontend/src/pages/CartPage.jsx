@@ -12,6 +12,11 @@ import {
 import { useAuth } from '../context/AuthContext';
 import { useCart } from '../context/CartContext';
 import { formatINR } from '../services/api';
+import {
+  computeDeliveryCharge,
+  computeFreeDeliveryRemaining,
+  roundCurrency,
+} from '../utils/shipping';
 import { LoadingSpinner } from '../components/LoadingSpinner';
 import { ErrorMessage } from '../components/ErrorMessage';
 
@@ -46,6 +51,20 @@ export function CartPage() {
   }
 
   const items = cart?.items || [];
+  const subtotal = Number(cart?.subtotal || 0);
+  const codSummary = cart?.shippingByMethod?.COD;
+  const deliveryCharge =
+    codSummary?.shippingCost ??
+    cart?.shippingCost ??
+    computeDeliveryCharge(subtotal, 'COD');
+  const codFreeRemaining =
+    codSummary?.freeShippingRemaining ??
+    cart?.freeShippingRemaining ??
+    computeFreeDeliveryRemaining(subtotal, 'COD');
+  const estimatedTotal =
+    codSummary?.estimatedTotal ??
+    cart?.estimatedTotal ??
+    roundCurrency(subtotal + deliveryCharge);
 
   const handleQtyChange = async (item, nextQty) => {
     setActionErr('');
@@ -256,26 +275,30 @@ export function CartPage() {
             <div className="space-y-2.5 text-sm">
               <div className="flex justify-between">
                 <span className="text-muted">Subtotal ({cart.itemCount} items)</span>
-                <span className="font-semibold tabular-nums">{formatINR(cart.subtotal)}</span>
+                <span className="font-semibold tabular-nums">{formatINR(subtotal)}</span>
               </div>
               <div className="flex justify-between">
-                <span className="text-muted">Shipping</span>
+                <span className="text-muted">Delivery (COD)</span>
                 <span className="font-semibold tabular-nums">
-                  {cart.shippingCost === 0 ? (
+                  {deliveryCharge === 0 ? (
                     <span className="text-forest">FREE</span>
                   ) : (
-                    formatINR(cart.shippingCost)
+                    formatINR(deliveryCharge)
                   )}
                 </span>
               </div>
-              {cart.freeShippingRemaining > 0 && (
-                <p className="text-xs text-gold-dark bg-gold-soft/50 px-3 py-2">
-                  Add {formatINR(cart.freeShippingRemaining)} more to unlock free shipping (₹699+).
+              {codFreeRemaining > 0 && (
+                <p className="text-xs text-gold-dark bg-gold-soft/50 px-3 py-2 leading-relaxed">
+                  Add {formatINR(codFreeRemaining)} more to unlock free COD delivery (₹699+). Prepaid orders above ₹499 ship FREE.
                 </p>
               )}
+              <div className="text-[11px] text-muted border border-sand/80 bg-ivory/60 px-3 py-2 space-y-0.5">
+                <p>Prepaid: ₹49 up to ₹499 · FREE above ₹499</p>
+                <p>COD: ₹49 below ₹699 · FREE at ₹699 or above</p>
+              </div>
               <div className="border-t border-sand pt-3 flex justify-between text-base font-semibold">
-                <span>Estimated Total</span>
-                <span className="tabular-nums">{formatINR(cart.estimatedTotal)}</span>
+                <span>Estimated Total (COD)</span>
+                <span className="tabular-nums">{formatINR(estimatedTotal)}</span>
               </div>
             </div>
 

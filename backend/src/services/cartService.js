@@ -1,6 +1,13 @@
 const prisma = require('../config/prisma');
 const ApiError = require('../utils/ApiError');
-const { computeUnitPricing, computeShippingCost, roundCurrency } = require('../utils/pricing');
+const {
+  computeUnitPricing,
+  computeShippingCost,
+  computeFreeShippingRemaining,
+  getShippingPolicy,
+  normalizePaymentMethod,
+  roundCurrency,
+} = require('../utils/pricing');
 const {
   assertCloudinaryAssetExists,
   deleteCustomizationCloudinaryAssets,
@@ -67,7 +74,7 @@ function sanitizeCustomizationInput(raw = {}) {
   };
 }
 
-function formatCartResponse(cart) {
+function formatCartResponse(cart, { paymentMethod = 'COD' } = {}) {
   const rawItems = cart?.items || [];
 
   // Track aggregated cart quantities per product & variant to spot shared over-allocation
@@ -173,9 +180,16 @@ function formatCartResponse(cart) {
     };
   });
 
-  const shippingCost = computeShippingCost(subtotal);
+  const activePaymentMethod = normalizePaymentMethod(paymentMethod);
+  const codShippingCost = computeShippingCost(subtotal, 'COD');
+  const codFreeShippingRemaining = computeFreeShippingRemaining(subtotal, 'COD');
+  const prepaidShippingCost = computeShippingCost(subtotal, 'ONLINE');
+  const prepaidFreeShippingRemaining = computeFreeShippingRemaining(subtotal, 'ONLINE');
+
+  const shippingCost =
+    activePaymentMethod === 'ONLINE' ? prepaidShippingCost : codShippingCost;
   const freeShippingRemaining =
-    subtotal > 0 && subtotal < 699 ? roundCurrency(699 - subtotal) : 0;
+    activePaymentMethod === 'ONLINE' ? prepaidFreeShippingRemaining : codFreeShippingRemaining;
   const estimatedTotal = roundCurrency(subtotal + shippingCost);
 
   return {
@@ -186,6 +200,19 @@ function formatCartResponse(cart) {
     shippingCost,
     freeShippingRemaining,
     estimatedTotal,
+    shippingByMethod: {
+      COD: {
+        shippingCost: codShippingCost,
+        freeShippingRemaining: codFreeShippingRemaining,
+        estimatedTotal: roundCurrency(subtotal + codShippingCost),
+      },
+      ONLINE: {
+        shippingCost: prepaidShippingCost,
+        freeShippingRemaining: prepaidFreeShippingRemaining,
+        estimatedTotal: roundCurrency(subtotal + prepaidShippingCost),
+      },
+    },
+    shippingPolicy: getShippingPolicy(),
     hasStockIssues,
   };
 }
@@ -224,9 +251,9 @@ async function getOrCreateCartSummary(tx, userId) {
   return cart;
 }
 
-async function getCart(userId) {
+async function getCart(userId, options = {}) {
   const cart = await getOrCreateCart(prisma, userId);
-  return formatCartResponse(cart);
+  return formatCartResponse(cart, options);
 }
 
 async function addCartItem(userId, data) {
@@ -520,4 +547,5 @@ module.exports = {
   removeCartItem,
   clearCart,
   collectOrphanedCustomizationAssets,
+  formatCartResponse,
 };

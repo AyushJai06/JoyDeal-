@@ -1,5 +1,5 @@
 const asyncHandler = require('../utils/asyncHandler');
-const { FREE_SHIPPING_THRESHOLD, FLAT_SHIPPING_FEE } = require('../utils/pricing');
+const { getShippingPolicy } = require('../utils/pricing');
 
 const getPaymentMethods = asyncHandler(async (_req, res) => {
   res.status(200).json({
@@ -10,20 +10,18 @@ const getPaymentMethods = asyncHandler(async (_req, res) => {
           code: 'COD',
           name: 'Cash on Delivery',
           enabled: true,
-          description: 'Pay in cash or UPI upon delivery of your order.',
+          description: 'Pay in cash or UPI upon delivery of your order (₹49 below ₹699 · FREE at ₹699+).',
         },
         {
           code: 'ONLINE',
           name: 'Online Payment (UPI / Cards / NetBanking)',
           enabled: false,
           status: 'COMING_SOON',
-          description: 'Online payment gateway integration will be enabled in the next phase.',
+          description:
+            'Online payment gateway integration will be enabled in the next phase (₹49 on ₹499 or below · FREE above ₹499).',
         },
       ],
-      shippingPolicy: {
-        freeThreshold: FREE_SHIPPING_THRESHOLD,
-        flatFeeBelowThreshold: FLAT_SHIPPING_FEE,
-      },
+      shippingPolicy: getShippingPolicy(),
     },
   });
 });

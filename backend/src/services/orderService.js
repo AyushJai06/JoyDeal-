@@ -612,7 +612,7 @@ async function createOrderFromCart(userId, data, options = {}) {
     }
 
     // 7. Authoritative server totals & immutable snapshots
-    const shippingCost = computeShippingCost(subtotal);
+    const shippingCost = computeShippingCost(subtotal, paymentMethod);
     const discount = 0;
     const totalAmount = roundCurrency(subtotal + shippingCost - discount);
 

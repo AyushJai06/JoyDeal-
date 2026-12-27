@@ -484,7 +484,7 @@ export function AdminOrderDetailsPanel({
                 <span className="font-medium tabular-nums">{formatINR(order.subtotal)}</span>
               </div>
               <div className="flex justify-between">
-                <span className="text-muted">Shipping</span>
+                <span className="text-muted">Delivery</span>
                 <span className="font-medium tabular-nums">
                   {Number(order.shippingCost) === 0 ? 'FREE' : formatINR(order.shippingCost)}
                 </span>

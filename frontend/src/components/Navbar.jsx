@@ -26,7 +26,7 @@ export function Navbar() {
       <div className="bg-[#000000] text-white text-[11px] font-medium uppercase tracking-[0.16em] py-2 px-4 text-center">
         <span className="inline-flex items-center gap-2">
           <Sparkles className="w-3.5 h-3.5 text-gold shrink-0" />
-          Crafted to order in India · Archival 300 GSM prints · Free shipping on orders above ₹699
+          CRAFTED TO ORDER IN INDIA · ARCHIVAL 300 GSM PRINTS · FREE SHIPPING ON PREPAID ORDERS ABOVE ₹499
         </span>
       </div>
 

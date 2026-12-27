@@ -16,6 +16,7 @@ import { userService } from '../services/userService';
 import { orderService } from '../services/orderService';
 import { paymentService } from '../services/paymentService';
 import { formatINR } from '../services/api';
+import { computeDeliveryCharge, roundCurrency } from '../utils/shipping';
 import { LoadingSpinner } from '../components/LoadingSpinner';
 import { ErrorMessage } from '../components/ErrorMessage';
 import { AddressForm } from '../components/AddressForm';
@@ -211,9 +212,29 @@ export function CheckoutPage() {
   };
 
   const methods = paymentInfo?.methods || [
-    { code: 'COD', name: 'Cash on Delivery', enabled: true },
-    { code: 'ONLINE', name: 'Online Payment', enabled: false, status: 'COMING_SOON' },
+    {
+      code: 'COD',
+      name: 'Cash on Delivery',
+      enabled: true,
+      description: 'Pay in cash or UPI upon delivery (₹49 below ₹699 · FREE at ₹699+).',
+    },
+    {
+      code: 'ONLINE',
+      name: 'Online Payment',
+      enabled: false,
+      status: 'COMING_SOON',
+      description: '₹49 on ₹499 or below · FREE above ₹499 (coming soon).',
+    },
   ];
+  const methodShipping = cart?.shippingByMethod?.[paymentMethod];
+  const checkoutDeliveryCharge =
+    methodShipping?.shippingCost ??
+    (paymentMethod === 'COD'
+      ? cart?.shippingCost ?? computeDeliveryCharge(cart?.subtotal, paymentMethod)
+      : computeDeliveryCharge(cart?.subtotal, paymentMethod));
+  const checkoutTotal =
+    methodShipping?.estimatedTotal ??
+    roundCurrency(Number(cart?.subtotal || 0) + Number(checkoutDeliveryCharge || 0));
 
   return (
     <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 py-12 space-y-8">
@@ -436,19 +457,23 @@ export function CheckoutPage() {
             </div>
             <div className="flex justify-between">
               <span className="text-muted inline-flex items-center gap-1">
-                <Truck className="w-3.5 h-3.5" /> Shipping
+                <Truck className="w-3.5 h-3.5" /> Delivery ({paymentMethod === 'ONLINE' ? 'Prepaid' : 'COD'})
               </span>
               <span className="font-semibold tabular-nums">
-                {cart.shippingCost === 0 ? (
+                {checkoutDeliveryCharge === 0 ? (
                   <span className="text-forest">FREE</span>
                 ) : (
-                  formatINR(cart.shippingCost)
+                  formatINR(checkoutDeliveryCharge)
                 )}
               </span>
             </div>
+            <div className="text-[11px] text-muted border border-sand/80 bg-ivory/60 px-3 py-2 space-y-0.5">
+              <p>Prepaid: ₹49 up to ₹499 · FREE above ₹499</p>
+              <p>COD: ₹49 below ₹699 · FREE at ₹699 or above</p>
+            </div>
             <div className="border-t border-sand pt-3 flex justify-between text-base font-semibold">
-              <span>Total Payable (COD)</span>
-              <span className="tabular-nums">{formatINR(cart.estimatedTotal)}</span>
+              <span>Total Payable ({paymentMethod})</span>
+              <span className="tabular-nums">{formatINR(checkoutTotal)}</span>
             </div>
           </div>
 

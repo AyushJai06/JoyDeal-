@@ -208,7 +208,7 @@ export function MyOrdersPage() {
 
                   <div className="flex items-center gap-4 ml-auto">
                     <span className="text-muted tabular-nums">
-                      Shipping:{' '}
+                      Delivery:{' '}
                       <strong className="text-charcoal">
                         {Number(order.shippingCost) === 0
                           ? 'FREE'

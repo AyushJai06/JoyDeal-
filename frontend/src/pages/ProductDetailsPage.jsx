@@ -475,7 +475,7 @@ export function ProductDetailsPage() {
             </div>
 
             <p className="text-[11px] text-muted">
-              Free shipping on orders of ₹699 or above · ₹79 flat shipping below ₹699 · Cash on Delivery available
+              Free delivery on Prepaid orders above ₹499 &amp; COD orders of ₹699+ · ₹49 delivery otherwise · Cash on Delivery available
             </p>
           </div>
 

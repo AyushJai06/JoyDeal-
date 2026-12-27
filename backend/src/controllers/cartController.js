@@ -9,7 +9,9 @@ const {
 } = require('../services/uploadService');
 
 const getCart = asyncHandler(async (req, res) => {
-  const cart = await cartService.getCart(req.user.id);
+  const cart = await cartService.getCart(req.user.id, {
+    paymentMethod: req.query?.paymentMethod,
+  });
   res.status(200).json({ success: true, data: cart });
 });
 
