@@ -230,7 +230,7 @@ export function HeroBanner() {
             height="1200"
             decoding="async"
             loading={isActive ? 'eager' : 'lazy'}
-            fetchPriority={isActive ? 'high' : 'low'}
+            fetchpriority={isActive ? 'high' : 'low'}
             onLoad={() => markSlideReady(slideKey)}
             onError={() => markSlideReady(slideKey)}
             className="absolute inset-0 h-full w-full object-cover transition-opacity ease-in-out motion-reduce:transition-none"
