@@ -84,8 +84,7 @@ model Category {
 
   products Product[]
 
-  @@index([slug])
-  @@index([isActive])
+  @@index([isActive, name])
 }
 
 model Product {
@@ -110,9 +109,10 @@ model Product {
   customizations     Customization[]
   inventoryMovements InventoryMovement[]
 
-  @@index([categoryId])
   @@index([isActive, createdAt])
-  @@index([slug])
+  @@index([categoryId, isActive, createdAt])
+  @@index([isActive, price])
+  @@index([stock])
 }
 
 model ProductImage {
@@ -130,8 +130,9 @@ model ProductImage {
 
   product Product @relation(fields: [productId], references: [id], onDelete: Cascade)
 
-  @@index([productId])
   @@index([productId, sortOrder])
+  @@index([productId, isPrimary(sort: Desc), sortOrder])
+  @@index([publicId])
 }
 
 model ProductVariant {
@@ -223,8 +224,10 @@ model Order {
   inventoryMovements InventoryMovement[]
 
   @@unique([userId, idempotencyKey])
-  @@index([userId])
-  @@index([orderStatus])
+  @@index([userId, createdAt(sort: Desc)])
+  @@index([orderStatus, createdAt(sort: Desc)])
+  @@index([paymentStatus, createdAt(sort: Desc)])
+  @@index([paymentMethod, createdAt(sort: Desc)])
   @@index([createdAt])
 }
 
@@ -266,7 +269,7 @@ model Payment {
 
   order Order @relation(fields: [orderId], references: [id], onDelete: Cascade)
 
-  @@index([orderId])
+  @@index([orderId, createdAt(sort: Desc)])
   @@index([status])
 }
 
@@ -289,6 +292,7 @@ model Customization {
 
   @@index([productId])
   @@index([userId])
+  @@index([publicId])
 }
 
 model InventoryMovement {
@@ -336,4 +340,5 @@ model DisplaySlide {
   updatedAt    DateTime @updatedAt
 
   @@index([isActive, displayOrder, createdAt])
+  @@index([publicId])
 }
