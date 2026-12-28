@@ -15,7 +15,7 @@ export function ShopPage() {
 
   const { categories } = useCategories();
   const { data, loading, error, refetch } = useFetch(
-    () => productService.getAll({ category, search, sort, limit: 24 }),
+    ({ signal }) => productService.getAll({ category, search, sort, limit: 24 }, { signal }),
     [category, search, sort]
   );
 

@@ -18,7 +18,7 @@ const productInclude = {
   variants: { orderBy: { additionalPrice: 'asc' } },
 };
 
-const wishlistHydrationSelect = {
+const publicProductCardSelect = {
   id: true,
   slug: true,
   name: true,
@@ -159,7 +159,7 @@ function createProductService({ db = prisma } = {}) {
     if (parsedIds.provided && !includeInactive) {
       const items = await db.product.findMany({
         where,
-        select: wishlistHydrationSelect,
+        select: publicProductCardSelect,
         orderBy,
         take,
       });
@@ -174,8 +174,12 @@ function createProductService({ db = prisma } = {}) {
       };
     }
 
+    const listQuery = includeInactive
+      ? { where, include: productInclude, orderBy, skip, take }
+      : { where, select: publicProductCardSelect, orderBy, skip, take };
+
     const [items, total] = await Promise.all([
-      db.product.findMany({ where, include: productInclude, orderBy, skip, take }),
+      db.product.findMany(listQuery),
       db.product.count({ where }),
     ]);
 

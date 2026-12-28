@@ -1,9 +1,12 @@
 const asyncHandler = require('../utils/asyncHandler');
 const categoryService = require('../services/categoryService');
+const { applyPublicEdgeCacheHeaders } = require('../utils/cacheHeaders');
 
-const getCategories = asyncHandler(async (_req, res) => {
+const getCategories = asyncHandler(async (req, res) => {
   const categories = await categoryService.listCategories();
-  res.status(200).json({ success: true, data: categories });
+  res.status(200);
+  applyPublicEdgeCacheHeaders(req, res);
+  res.json({ success: true, data: categories });
 });
 
 const getCategory = asyncHandler(async (req, res) => {

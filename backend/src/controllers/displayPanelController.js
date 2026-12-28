@@ -1,11 +1,14 @@
 const asyncHandler = require('../utils/asyncHandler');
 const displayPanelService = require('../services/displayPanelService');
+const { applyPublicEdgeCacheHeaders } = require('../utils/cacheHeaders');
 const { uploadProductImageBuffer } = require('../services/uploadService');
 const { DISPLAY_PANEL_UPLOAD_FOLDER } = require('../config/displayPanel');
 
-const getPublicSlides = asyncHandler(async (_req, res) => {
+const getPublicSlides = asyncHandler(async (req, res) => {
   const slides = await displayPanelService.getPublicSlides();
-  res.status(200).json({ success: true, data: slides });
+  res.status(200);
+  applyPublicEdgeCacheHeaders(req, res);
+  res.json({ success: true, data: slides });
 });
 
 const getAdminSlides = asyncHandler(async (_req, res) => {

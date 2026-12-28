@@ -17,7 +17,7 @@ import { useFetch } from '../hooks/useFetch';
 import { useCategories } from '../context/CategoryContext';
 import { productService } from '../services/productService';
 import { formatINR } from '../services/api';
-import { optimizeCloudinaryUrl } from '../utils/cloudinaryImage';
+import { buildCloudinarySrcSet, optimizeCloudinaryUrl } from '../utils/cloudinaryImage';
 import { HeroBanner } from '../components/HeroBanner';
 import { CategoryCard } from '../components/CategoryCard';
 import { ProductGrid } from '../components/ProductGrid';
@@ -136,7 +136,10 @@ export function HomePage() {
     loading: prodLoading,
     error: prodError,
     refetch: refetchProds,
-  } = useFetch(() => productService.getAll({ limit: 24, sort: 'newest' }), []);
+  } = useFetch(
+    ({ signal }) => productService.getAll({ limit: 12, sort: 'newest' }, { signal }),
+    []
+  );
 
   useEffect(() => {
     if (!location.hash) return;
@@ -412,6 +415,14 @@ export function HomePage() {
                                 crop: 'fill',
                                 gravity: 'auto',
                               })}
+                              srcSet={buildCloudinarySrcSet(imgUrl, [120, 200, 320], {
+                                crop: 'fill',
+                                gravity: 'auto',
+                                aspectRatio: 1.25,
+                              })}
+                              sizes="64px"
+                              width="64"
+                              height="80"
                               alt={product.name}
                               loading="lazy"
                               decoding="async"
@@ -449,6 +460,14 @@ export function HomePage() {
                           crop: 'fill',
                           gravity: 'auto',
                         })}
+                        srcSet={buildCloudinarySrcSet(collection.previewImage, [120, 200, 320], {
+                          crop: 'fill',
+                          gravity: 'auto',
+                          aspectRatio: 1.25,
+                        })}
+                        sizes="64px"
+                        width="64"
+                        height="80"
                         alt={collection.title}
                         loading="lazy"
                         decoding="async"
@@ -524,7 +543,13 @@ export function HomePage() {
           <div className="lg:col-span-5 min-h-[340px] bg-graphite flex items-center justify-center p-8 sm:p-12">
             <div className="bg-ivory p-4 shadow-frame border-[12px] border-[#1D1C1A] max-w-xs w-full">
               <img
-                src={optimizeCloudinaryUrl(storyShowcaseImage, { width: 800, crop: 'limit' })}
+                src={optimizeCloudinaryUrl(storyShowcaseImage, { width: 640, crop: 'limit' })}
+                srcSet={buildCloudinarySrcSet(storyShowcaseImage, [320, 480, 640], {
+                  crop: 'limit',
+                })}
+                sizes="(min-width: 1024px) 288px, 80vw"
+                width="640"
+                height="800"
                 alt={storyShowcaseProduct?.name || 'Joydeal studio framed print showcase'}
                 loading="lazy"
                 decoding="async"

@@ -33,7 +33,7 @@ export function ProductDetailsPage() {
   const { addItem } = useCart();
 
   const { data: product, loading, error, refetch } = useFetch(
-    () => productService.getBySlugOrId(slug),
+    ({ signal }) => productService.getBySlugOrId(slug, { signal }),
     [slug]
   );
 
@@ -222,6 +222,8 @@ export function ProductDetailsPage() {
                 })}
                 sizes="(min-width: 1024px) 50vw, 100vw"
                 alt={images[selectedImage].altText || product.name}
+                loading="eager"
+                fetchpriority="high"
                 decoding="async"
                 className="w-full h-full object-cover"
               />

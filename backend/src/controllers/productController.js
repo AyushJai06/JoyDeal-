@@ -1,10 +1,16 @@
 const asyncHandler = require('../utils/asyncHandler');
 const productService = require('../services/productService');
+const { applyPublicEdgeCacheHeaders } = require('../utils/cacheHeaders');
 
 const getProducts = asyncHandler(async (req, res) => {
   const includeInactive = req.query.includeInactive === 'true' && req.user?.role === 'ADMIN';
+  const hasIdsQuery = req.query.ids !== undefined;
   const result = await productService.listProducts({ ...req.query, includeInactive });
-  res.status(200).json({
+  res.status(200);
+  applyPublicEdgeCacheHeaders(req, res, {
+    forceNoStore: includeInactive || hasIdsQuery,
+  });
+  res.json({
     success: true,
     data: result.items,
     pagination: result.pagination,
