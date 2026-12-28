@@ -17,6 +17,7 @@ import { productService } from '../services/productService';
 import { cartService } from '../services/cartService';
 import { formatINR } from '../services/api';
 import { buildCloudinarySrcSet, optimizeCloudinaryUrl } from '../utils/cloudinaryImage';
+import { FormattedDescription } from '../components/FormattedDescription';
 import { LoadingSpinner } from '../components/LoadingSpinner';
 import { ErrorMessage } from '../components/ErrorMessage';
 
@@ -192,20 +193,34 @@ export function ProductDetailsPage() {
 
   return (
     <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 py-10 space-y-10">
-      <nav className="text-xs text-muted flex items-center gap-2">
-        <Link to="/" className="hover:text-charcoal">Home</Link>
-        <span>/</span>
-        <Link to="/shop" className="hover:text-charcoal">Shop</Link>
+      <nav
+        aria-label="Breadcrumb"
+        className="text-xs text-muted flex flex-wrap items-center gap-x-1.5 gap-y-1 leading-relaxed"
+      >
+        <Link to="/" className="hover:text-charcoal whitespace-nowrap">
+          Home
+        </Link>
+        <span className="inline-flex items-center gap-1.5 whitespace-nowrap">
+          <span aria-hidden="true">/</span>
+          <Link to="/shop" className="hover:text-charcoal">
+            Shop
+          </Link>
+        </span>
         {product.category && (
-          <>
-            <span>/</span>
-            <Link to={`/shop?category=${product.category.slug}`} className="hover:text-charcoal">
+          <span className="inline-flex items-center gap-1.5 max-w-full">
+            <span aria-hidden="true" className="shrink-0">/</span>
+            <Link
+              to={`/shop?category=${product.category.slug}`}
+              className="hover:text-charcoal sm:whitespace-nowrap"
+            >
               {product.category.name}
             </Link>
-          </>
+          </span>
         )}
-        <span>/</span>
-        <span className="text-charcoal truncate">{product.name}</span>
+        <span className="inline-flex items-center gap-1.5 min-w-0 max-w-full">
+          <span aria-hidden="true" className="shrink-0">/</span>
+          <span className="text-charcoal truncate">{product.name}</span>
+        </span>
       </nav>
 
       <div className="grid lg:grid-cols-2 gap-10 lg:gap-14">
@@ -290,7 +305,7 @@ export function ProductDetailsPage() {
             </span>
           </div>
 
-          <p className="text-sm text-muted leading-relaxed">{product.description}</p>
+          <FormattedDescription text={product.description} />
 
           {product.variants?.length > 0 && (
             <div className="space-y-2.5">

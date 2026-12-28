@@ -21,6 +21,29 @@ const ORDER_INCLUDE = {
   },
 };
 
+const ADMIN_ORDER_LIST_SELECT = {
+  id: true,
+  orderNumber: true,
+  totalAmount: true,
+  orderStatus: true,
+  paymentStatus: true,
+  paymentMethod: true,
+  shippingAddress: true,
+  createdAt: true,
+  user: {
+    select: {
+      id: true,
+      name: true,
+      email: true,
+    },
+  },
+  items: {
+    select: {
+      quantity: true,
+    },
+  },
+};
+
 const ADMIN_ORDER_SELECT = {
   id: true,
   userId: true,
@@ -157,12 +180,13 @@ function getAllowedPaymentTransitions(order) {
   return candidates.filter((nextStatus) => !getPaymentTransitionBlockReason(order, nextStatus));
 }
 
-function formatAdminOrder(order) {
+function formatAdminOrder(order, { includeDetails = true } = {}) {
   const items = Array.isArray(order.items) ? order.items : [];
   const itemCount = items.reduce((sum, item) => sum + Number(item.quantity || 0), 0);
-  const { user, ...rest } = order;
+  const { user, items: rawItems, ...rest } = order;
   return {
     ...rest,
+    ...(includeDetails ? { items: rawItems } : {}),
     customer: user || null,
     itemCount,
     lineItemCount: items.length,
@@ -843,7 +867,8 @@ function parseDateBoundary(value, endOfDay = false) {
   return Number.isNaN(parsed.getTime()) ? null : parsed;
 }
 
-async function listAdminOrders(query = {}) {
+async function listAdminOrders(query = {}, options = {}) {
+  const db = options?.db || prisma;
   const {
     search,
     orderStatus,
@@ -899,18 +924,18 @@ async function listAdminOrders(query = {}) {
   if (sort === 'total_asc') orderBy = { totalAmount: 'asc' };
 
   const [orders, total] = await Promise.all([
-    prisma.order.findMany({
+    db.order.findMany({
       where,
-      select: ADMIN_ORDER_SELECT,
+      select: ADMIN_ORDER_LIST_SELECT,
       orderBy,
       skip,
       take,
     }),
-    prisma.order.count({ where }),
+    db.order.count({ where }),
   ]);
 
   return {
-    items: orders.map(formatAdminOrder),
+    items: orders.map((order) => formatAdminOrder(order, { includeDetails: false })),
     pagination: {
       page: pageNum,
       limit: take,
@@ -920,8 +945,9 @@ async function listAdminOrders(query = {}) {
   };
 }
 
-async function getAdminOrder(identifier) {
-  const order = await prisma.order.findFirst({
+async function getAdminOrder(identifier, options = {}) {
+  const db = options?.db || prisma;
+  const order = await db.order.findFirst({
     where: {
       OR: [{ id: identifier }, { orderNumber: identifier }],
     },
