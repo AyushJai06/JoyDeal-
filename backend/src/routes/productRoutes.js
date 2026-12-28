@@ -2,12 +2,16 @@ const express = require('express');
 const productController = require('../controllers/productController');
 const validate = require('../middleware/validateMiddleware');
 const { authenticate, optionalAuthenticate, authorizeAdmin } = require('../middleware/authMiddleware');
-const { validateCreateProduct, validateUpdateProduct } = require('../validators/productValidator');
+const {
+  validateProductListQuery,
+  validateCreateProduct,
+  validateUpdateProduct,
+} = require('../validators/productValidator');
 
 const router = express.Router();
 
 // Public catalog endpoints
-router.get('/', optionalAuthenticate, productController.getProducts);
+router.get('/', optionalAuthenticate, validate(validateProductListQuery), productController.getProducts);
 router.get('/:slugOrId', productController.getProduct);
 
 // Admin-only CRUD endpoints

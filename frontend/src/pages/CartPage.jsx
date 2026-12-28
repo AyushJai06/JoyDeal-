@@ -12,6 +12,7 @@ import {
 import { useAuth } from '../context/AuthContext';
 import { useCart } from '../context/CartContext';
 import { formatINR } from '../services/api';
+import { optimizeCloudinaryUrl } from '../utils/cloudinaryImage';
 import {
   computeDeliveryCharge,
   computeFreeDeliveryRemaining,
@@ -158,8 +159,15 @@ export function CartPage() {
                   >
                     {item.product?.primaryImageUrl ? (
                       <img
-                        src={item.product.primaryImageUrl}
+                        src={optimizeCloudinaryUrl(item.product.primaryImageUrl, {
+                          width: 240,
+                          height: 320,
+                          crop: 'fill',
+                          gravity: 'auto',
+                        })}
                         alt={item.product.primaryImageAlt || item.product.name}
+                        loading="lazy"
+                        decoding="async"
                         className="w-full h-full object-cover"
                       />
                     ) : (
@@ -200,8 +208,15 @@ export function CartPage() {
                         <div className="flex flex-wrap gap-3 items-start">
                           {item.customization.imageUrl && (
                             <img
-                              src={item.customization.imageUrl}
+                              src={optimizeCloudinaryUrl(item.customization.imageUrl, {
+                                width: 160,
+                                height: 160,
+                                crop: 'fill',
+                                gravity: 'auto',
+                              })}
                               alt="Uploaded customer frame photo"
+                              loading="lazy"
+                              decoding="async"
                               className="w-14 h-14 object-cover border border-sand shrink-0"
                             />
                           )}

@@ -1,11 +1,22 @@
 import { useState } from 'react';
 import { Link } from 'react-router-dom';
 import { ArrowRight, Frame } from 'lucide-react';
+import { buildCloudinarySrcSet, optimizeCloudinaryUrl } from '../utils/cloudinaryImage';
 
 export function CategoryCard({ category }) {
   const [imgFailed, setImgFailed] = useState(false);
   const showImage = Boolean(category.image) && !imgFailed;
   const productCount = category._count?.products;
+  const categoryImageSrc = showImage
+    ? optimizeCloudinaryUrl(category.image, { width: 640, height: 800, crop: 'fill', gravity: 'auto' })
+    : null;
+  const categoryImageSrcSet = showImage
+    ? buildCloudinarySrcSet(category.image, [360, 640, 800], {
+        crop: 'fill',
+        gravity: 'auto',
+        aspectRatio: 1.25,
+      })
+    : undefined;
 
   return (
     <Link
@@ -13,11 +24,14 @@ export function CategoryCard({ category }) {
       className="group block border border-sand/80 bg-surface hover:border-charcoal transition-colors"
     >
       <div className="relative aspect-[4/5] overflow-hidden bg-sand/35">
-        {showImage ? (
+        {categoryImageSrc ? (
           <img
-            src={category.image}
+            src={categoryImageSrc}
+            srcSet={categoryImageSrcSet}
+            sizes="(min-width: 1024px) 20vw, (min-width: 640px) 33vw, 50vw"
             alt={category.name}
             loading="lazy"
+            decoding="async"
             onError={() => setImgFailed(true)}
             className="w-full h-full object-cover transition-transform duration-700 group-hover:scale-105"
           />

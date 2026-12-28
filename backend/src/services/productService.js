@@ -1,6 +1,7 @@
 const prisma = require('../config/prisma');
 const ApiError = require('../utils/ApiError');
 const slugify = require('../utils/slugify');
+const { parseProductIdsParam } = require('../validators/productValidator');
 const {
   assertCloudinaryAssetExists,
   deleteProductCloudinaryAssets,
@@ -15,6 +16,27 @@ const productInclude = {
   category: { select: { id: true, name: true, slug: true } },
   images: { orderBy: [{ isPrimary: 'desc' }, { sortOrder: 'asc' }] },
   variants: { orderBy: { additionalPrice: 'asc' } },
+};
+
+const wishlistHydrationSelect = {
+  id: true,
+  slug: true,
+  name: true,
+  sku: true,
+  price: true,
+  discountPrice: true,
+  stock: true,
+  isActive: true,
+  category: { select: { id: true, name: true, slug: true } },
+  images: {
+    orderBy: [{ isPrimary: 'desc' }, { sortOrder: 'asc' }],
+    take: 2,
+    select: { id: true, imageUrl: true, altText: true, isPrimary: true, sortOrder: true },
+  },
+  variants: {
+    orderBy: { additionalPrice: 'asc' },
+    select: { id: true, name: true, value: true, additionalPrice: true, stock: true },
+  },
 };
 
 function toOptionalInt(value) {
@@ -59,6 +81,7 @@ function createProductService({ db = prisma } = {}) {
   async function listProducts(query = {}) {
     const {
       category,
+      ids,
       search,
       minPrice,
       maxPrice,
@@ -69,11 +92,21 @@ function createProductService({ db = prisma } = {}) {
       limit = 20,
     } = query;
 
-    const pageNum = Math.max(1, Number(page) || 1);
-    const take = Math.min(50, Math.max(1, Number(limit) || 20));
+    const parsedIds = parseProductIdsParam(ids);
+    if (parsedIds.error) {
+      throw new ApiError(400, parsedIds.error);
+    }
+
+    const pageNum = parsedIds.provided ? 1 : Math.max(1, Number(page) || 1);
+    const take = parsedIds.provided
+      ? parsedIds.ids.length
+      : Math.min(50, Math.max(1, Number(limit) || 20));
     const skip = (pageNum - 1) * take;
 
     const where = {};
+    if (parsedIds.provided) {
+      where.id = { in: parsedIds.ids };
+    }
     if (!includeInactive) {
       where.isActive = true;
       where.category = {
@@ -122,6 +155,24 @@ function createProductService({ db = prisma } = {}) {
     if (sort === 'price_asc') orderBy = { price: 'asc' };
     if (sort === 'price_desc') orderBy = { price: 'desc' };
     if (sort === 'name_asc') orderBy = { name: 'asc' };
+
+    if (parsedIds.provided && !includeInactive) {
+      const items = await db.product.findMany({
+        where,
+        select: wishlistHydrationSelect,
+        orderBy,
+        take,
+      });
+      return {
+        items,
+        pagination: {
+          page: 1,
+          limit: take,
+          total: items.length,
+          totalPages: 1,
+        },
+      };
+    }
 
     const [items, total] = await Promise.all([
       db.product.findMany({ where, include: productInclude, orderBy, skip, take }),

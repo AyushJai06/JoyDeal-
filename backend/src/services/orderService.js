@@ -390,14 +390,15 @@ async function createOrderFromCart(userId, data, options = {}) {
     );
   }
 
+  const db = options?.db || prisma;
   const idempotencyKey = normalizeIdempotencyKey(data, options);
 
   // Warm schema-readiness cache outside the locked transaction (no-op once confirmed)
-  await isInventoryHistoryTableReady(prisma);
+  await isInventoryHistoryTableReady(db);
   const resolvedActor = options?.actor || null;
 
   try {
-    return await prisma.$transaction(async (tx) => {
+    return await db.$transaction(async (tx) => {
       // 1. Serialize concurrent checkouts for the same user by locking their Cart row
       await tx.$queryRaw`SELECT id FROM "Cart" WHERE "userId" = ${userId} FOR UPDATE`;
 
@@ -423,6 +424,7 @@ async function createOrderFromCart(userId, data, options = {}) {
           include: {
             product: {
               include: {
+                category: { select: { id: true, name: true, isActive: true } },
                 images: {
                   orderBy: [{ isPrimary: 'desc' }, { sortOrder: 'asc' }],
                   take: 1,
@@ -494,6 +496,13 @@ async function createOrderFromCart(userId, data, options = {}) {
         );
       }
 
+      if (product.category?.isActive === false) {
+        throw new ApiError(
+          400,
+          `Product "${product.name}" belongs to an inactive category and is unavailable for checkout.`
+        );
+      }
+
       if (item.variantId && (!variant || variant.productId !== product.id)) {
         throw new ApiError(
           400,
@@ -558,26 +567,36 @@ async function createOrderFromCart(userId, data, options = {}) {
     for (const [productId, reqInfo] of productRequirements.entries()) {
       if (canReturnProducts) {
         const rows = await tx.product.updateManyAndReturn({
-          where: { id: productId, isActive: true, stock: { gte: reqInfo.qty } },
+          where: {
+            id: productId,
+            isActive: true,
+            category: { isActive: true },
+            stock: { gte: reqInfo.qty },
+          },
           data: { stock: { decrement: reqInfo.qty } },
           select: { id: true, name: true, sku: true, stock: true },
         });
         if (rows.length !== 1) {
           throw new ApiError(
             409,
-            `Insufficient stock for "${reqInfo.name}". Please review your cart quantities.`
+            `Product "${reqInfo.name}" is unavailable or has insufficient stock. Please review your cart quantities.`
           );
         }
         updatedProductSnapshots.set(productId, rows[0]);
       } else {
         const decremented = await tx.product.updateMany({
-          where: { id: productId, isActive: true, stock: { gte: reqInfo.qty } },
+          where: {
+            id: productId,
+            isActive: true,
+            category: { isActive: true },
+            stock: { gte: reqInfo.qty },
+          },
           data: { stock: { decrement: reqInfo.qty } },
         });
         if (decremented.count !== 1) {
           throw new ApiError(
             409,
-            `Insufficient stock for "${reqInfo.name}". Please review your cart quantities.`
+            `Product "${reqInfo.name}" is unavailable or has insufficient stock. Please review your cart quantities.`
           );
         }
       }
@@ -734,7 +753,7 @@ async function createOrderFromCart(userId, data, options = {}) {
   } catch (err) {
     // Defensive fallback if simultaneous transactions ever hit the DB unique constraint
     if (idempotencyKey && err?.code === 'P2002') {
-      const existingOrder = await prisma.order.findUnique({
+      const existingOrder = await db.order.findUnique({
         where: {
           userId_idempotencyKey: { userId, idempotencyKey },
         },

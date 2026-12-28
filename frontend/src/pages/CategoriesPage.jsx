@@ -1,11 +1,15 @@
-import { useFetch } from '../hooks/useFetch';
-import { categoryService } from '../services/categoryService';
+import { useCategories } from '../context/CategoryContext';
 import { CategoryCard } from '../components/CategoryCard';
 import { LoadingSpinner } from '../components/LoadingSpinner';
 import { ErrorMessage } from '../components/ErrorMessage';
 
 export function CategoriesPage() {
-  const { data: categories, loading, error, refetch } = useFetch(() => categoryService.getAll(), []);
+  const {
+    categories,
+    loading,
+    error,
+    refreshCategories: refetch,
+  } = useCategories();
 
   return (
     <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 py-14 space-y-10">

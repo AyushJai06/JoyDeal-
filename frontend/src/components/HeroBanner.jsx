@@ -2,6 +2,8 @@ import { useEffect, useRef, useState } from 'react';
 import { Link } from 'react-router-dom';
 import { ArrowRight, ChevronLeft, ChevronRight, Sparkles } from 'lucide-react';
 import { displayPanelService } from '../services/displayPanelService';
+import { buildCloudinarySrcSet, optimizeCloudinaryUrl } from '../utils/cloudinaryImage';
+import { resolveRenderedHeroIndices } from '../utils/heroSlideLoader';
 
 const unsplashImage = (photoId, width) =>
   `https://images.unsplash.com/${photoId}?auto=format&fit=crop&w=${width}&q=80`;
@@ -50,6 +52,8 @@ export function HeroBanner() {
   const [activeSlide, setActiveSlide] = useState(0);
   const [slides, setSlides] = useState(FALLBACK_SLIDES);
   const [isSlidesLoaded, setIsSlidesLoaded] = useState(false);
+  const [readySlideKeys, setReadySlideKeys] = useState(() => new Set());
+  const [loadedIndices, setLoadedIndices] = useState(() => new Set([0]));
   const [isPaused, setIsPaused] = useState(false);
   const [prefersReducedMotion, setPrefersReducedMotion] = useState(getReducedMotionPreference);
   const touchStart = useRef(null);
@@ -98,6 +102,40 @@ export function HeroBanner() {
   const slideSequence = slides
     .map((item) => item.id || item.photoId || item.imageUrl)
     .join('|');
+  const activeSlideObj = slides[activeSlide] || FALLBACK_SLIDES[0];
+  const activeSlideKey = activeSlideObj?.id || activeSlideObj?.photoId || activeSlideObj?.imageUrl || String(activeSlide);
+  const activeSlideReady = readySlideKeys.has(activeSlideKey);
+
+  const prevSequenceRef = useRef(slideSequence);
+  useEffect(() => {
+    const sequenceChanged = prevSequenceRef.current !== slideSequence;
+    prevSequenceRef.current = slideSequence;
+
+    setLoadedIndices((prev) => {
+      const base = sequenceChanged ? new Set([0]) : prev;
+      const nextSet = resolveRenderedHeroIndices({
+        slideCount: slides.length,
+        activeSlide,
+        isSlidesLoaded,
+        activeSlideReady,
+        previouslyLoadedIndices: base,
+      });
+      if (!sequenceChanged && nextSet.size === prev.size && [...nextSet].every((idx) => prev.has(idx))) {
+        return prev;
+      }
+      return nextSet;
+    });
+  }, [slides.length, activeSlide, isSlidesLoaded, activeSlideReady, slideSequence]);
+
+  const markSlideReady = (key) => {
+    if (!key) return;
+    setReadySlideKeys((prev) => {
+      if (prev.has(key)) return prev;
+      const next = new Set(prev);
+      next.add(key);
+      return next;
+    });
+  };
 
   useEffect(() => {
     if (!isSlidesLoaded || slides.length <= 1 || isPaused || prefersReducedMotion) {
@@ -168,19 +206,33 @@ export function HeroBanner() {
 
       {slides.map((item, index) => {
         const isActive = index === activeSlide;
+        if (!loadedIndices.has(index)) {
+          return null;
+        }
+        const slideKey = item.id || item.photoId || item.imageUrl || String(index);
+        const rawSrc = item.imageUrl || item.src;
+        const optimizedSrc = item.isFallback
+          ? rawSrc
+          : optimizeCloudinaryUrl(rawSrc, { width: 1600, crop: 'limit' });
+        const responsiveSrcSet = item.isFallback
+          ? item.srcSet
+          : buildCloudinarySrcSet(rawSrc, [640, 960, 1280, 1600], { crop: 'limit' });
 
         return (
           <img
-            key={item.id || item.photoId || item.imageUrl}
-            src={item.imageUrl || item.src}
-            srcSet={item.srcSet}
+            key={slideKey}
+            src={optimizedSrc}
+            srcSet={responsiveSrcSet}
             sizes="100vw"
             alt={item.altText || item.title || 'Joydeal featured slideshow image'}
             aria-hidden={!isActive}
             width="1800"
             height="1200"
             decoding="async"
-            loading="eager"
+            loading={isActive ? 'eager' : 'lazy'}
+            fetchPriority={isActive ? 'high' : 'low'}
+            onLoad={() => markSlideReady(slideKey)}
+            onError={() => markSlideReady(slideKey)}
             className="absolute inset-0 h-full w-full object-cover transition-opacity ease-in-out motion-reduce:transition-none"
             style={{
               opacity: isActive ? 0.65 : 0,

@@ -1,10 +1,9 @@
 import { Link } from 'react-router-dom';
 import { ShieldCheck, Truck } from 'lucide-react';
-import { useFetch } from '../hooks/useFetch';
-import { categoryService } from '../services/categoryService';
+import { useCategories } from '../context/CategoryContext';
 
 export function Footer() {
-  const { data: categories } = useFetch(() => categoryService.getAll(), []);
+  const { categories } = useCategories();
   const activeCategories = Array.isArray(categories) ? categories : [];
 
   return (

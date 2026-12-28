@@ -1,6 +1,7 @@
 const express = require('express');
 const cors = require('cors');
 const { env } = require('./config/env');
+const ApiError = require('./utils/ApiError');
 const { notFound, errorHandler } = require('./middleware/errorMiddleware');
 const { securityHeaders } = require('./middleware/securityHeadersMiddleware');
 
@@ -41,7 +42,7 @@ app.use(
       if (!origin || allowedOrigins.includes(origin)) {
         return callback(null, true);
       }
-      return callback(new Error(`Origin ${origin} not allowed by CORS`));
+      return callback(new ApiError(403, `Origin ${origin} not allowed by CORS`));
     },
     credentials: true,
   })

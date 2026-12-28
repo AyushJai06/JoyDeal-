@@ -14,9 +14,10 @@ import {
   Truck,
 } from 'lucide-react';
 import { useFetch } from '../hooks/useFetch';
-import { categoryService } from '../services/categoryService';
+import { useCategories } from '../context/CategoryContext';
 import { productService } from '../services/productService';
 import { formatINR } from '../services/api';
+import { optimizeCloudinaryUrl } from '../utils/cloudinaryImage';
 import { HeroBanner } from '../components/HeroBanner';
 import { CategoryCard } from '../components/CategoryCard';
 import { ProductGrid } from '../components/ProductGrid';
@@ -124,11 +125,11 @@ export function HomePage() {
   const [openFaqIndex, setOpenFaqIndex] = useState(0);
 
   const {
-    data: categories,
+    categories,
     loading: catLoading,
     error: catError,
-    refetch: refetchCats,
-  } = useFetch(() => categoryService.getAll(), []);
+    refreshCategories: refetchCats,
+  } = useCategories();
 
   const {
     data: productsResult,
@@ -405,9 +406,15 @@ export function HomePage() {
                         <div className="w-16 h-20 bg-sand/40 overflow-hidden shrink-0">
                           {imgUrl ? (
                             <img
-                              src={imgUrl}
+                              src={optimizeCloudinaryUrl(imgUrl, {
+                                width: 200,
+                                height: 250,
+                                crop: 'fill',
+                                gravity: 'auto',
+                              })}
                               alt={product.name}
                               loading="lazy"
+                              decoding="async"
                               className="w-full h-full object-cover group-hover:scale-105 transition-transform duration-500"
                             />
                           ) : (
@@ -436,9 +443,15 @@ export function HomePage() {
                   <div className="w-16 h-20 bg-sand/40 overflow-hidden shrink-0 flex items-center justify-center">
                     {collection.previewImage ? (
                       <img
-                        src={collection.previewImage}
+                        src={optimizeCloudinaryUrl(collection.previewImage, {
+                          width: 200,
+                          height: 250,
+                          crop: 'fill',
+                          gravity: 'auto',
+                        })}
                         alt={collection.title}
                         loading="lazy"
+                        decoding="async"
                         className="w-full h-full object-cover group-hover:scale-105 transition-transform duration-500"
                       />
                     ) : (
@@ -511,9 +524,10 @@ export function HomePage() {
           <div className="lg:col-span-5 min-h-[340px] bg-graphite flex items-center justify-center p-8 sm:p-12">
             <div className="bg-ivory p-4 shadow-frame border-[12px] border-[#1D1C1A] max-w-xs w-full">
               <img
-                src={storyShowcaseImage}
+                src={optimizeCloudinaryUrl(storyShowcaseImage, { width: 800, crop: 'limit' })}
                 alt={storyShowcaseProduct?.name || 'Joydeal studio framed print showcase'}
                 loading="lazy"
+                decoding="async"
                 className="w-full aspect-[4/5] object-cover"
               />
               <p className="font-serif italic text-center text-charcoal mt-3 text-sm line-clamp-1">

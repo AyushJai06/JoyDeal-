@@ -160,7 +160,7 @@ export function CheckoutPage() {
 
     setError('');
     if (cart?.hasStockIssues) {
-      setError('Some items in your cart exceed available stock. Please update your cart first.');
+      setError('Some items in your cart are unavailable or exceed available stock. Please update your cart first.');
       return;
     }
 

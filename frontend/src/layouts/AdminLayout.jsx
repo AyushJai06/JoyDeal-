@@ -1,7 +1,9 @@
+import { Suspense } from 'react';
 import { Link, Navigate, Outlet } from 'react-router-dom';
 import { ExternalLink, LogOut, Shield } from 'lucide-react';
 import { useAuth } from '../context/AuthContext';
 import { LoadingSpinner } from '../components/LoadingSpinner';
+import { ChunkErrorBoundary } from '../components/ChunkErrorBoundary';
 
 export function AdminLayout() {
   const { user, loading, isAdmin, logout } = useAuth();
@@ -44,7 +46,11 @@ export function AdminLayout() {
         </div>
       </header>
       <main className="flex-1 max-w-7xl w-full mx-auto px-4 sm:px-6 py-8">
-        <Outlet />
+        <ChunkErrorBoundary>
+          <Suspense fallback={<LoadingSpinner label="Loading admin dashboard..." />}>
+            <Outlet />
+          </Suspense>
+        </ChunkErrorBoundary>
       </main>
     </div>
   );

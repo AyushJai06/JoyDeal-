@@ -1,4 +1,4 @@
-import { useState } from 'react';
+import { lazy, Suspense, useState } from 'react';
 import { useSearchParams } from 'react-router-dom';
 import {
   Boxes,
@@ -15,13 +15,29 @@ import { categoryService } from '../services/categoryService';
 import { productService } from '../services/productService';
 import { LoadingSpinner } from '../components/LoadingSpinner';
 import { ErrorMessage } from '../components/ErrorMessage';
-import { AdminProductForm } from '../components/AdminProductForm';
-import { AdminProductsManager } from '../components/AdminProductsManager';
-import { AdminOrdersManager } from '../components/AdminOrdersManager';
-import { AdminInventoryManager } from '../components/AdminInventoryManager';
-import { AdminCustomersManager } from '../components/AdminCustomersManager';
-import { AdminCategoriesManager } from '../components/AdminCategoriesManager';
-import { AdminDisplayPanelManager } from '../components/AdminDisplayPanelManager';
+import { ChunkErrorBoundary } from '../components/ChunkErrorBoundary';
+
+const AdminProductForm = lazy(() =>
+  import('../components/AdminProductForm').then((m) => ({ default: m.AdminProductForm }))
+);
+const AdminProductsManager = lazy(() =>
+  import('../components/AdminProductsManager').then((m) => ({ default: m.AdminProductsManager }))
+);
+const AdminOrdersManager = lazy(() =>
+  import('../components/AdminOrdersManager').then((m) => ({ default: m.AdminOrdersManager }))
+);
+const AdminInventoryManager = lazy(() =>
+  import('../components/AdminInventoryManager').then((m) => ({ default: m.AdminInventoryManager }))
+);
+const AdminCustomersManager = lazy(() =>
+  import('../components/AdminCustomersManager').then((m) => ({ default: m.AdminCustomersManager }))
+);
+const AdminCategoriesManager = lazy(() =>
+  import('../components/AdminCategoriesManager').then((m) => ({ default: m.AdminCategoriesManager }))
+);
+const AdminDisplayPanelManager = lazy(() =>
+  import('../components/AdminDisplayPanelManager').then((m) => ({ default: m.AdminDisplayPanelManager }))
+);
 
 const TABS = [
   { id: 'overview', label: 'Overview', icon: LayoutDashboard },
@@ -198,60 +214,90 @@ export function AdminDashboardPage() {
 
       {/* PRODUCTS CRUD */}
       {tab === 'products' && (
-        <div className="space-y-6">
-          <h1 className="font-serif text-4xl font-medium">Product Management</h1>
+        <ChunkErrorBoundary>
+          <Suspense fallback={<LoadingSpinner label="Loading product workspace..." />}>
+            <div className="space-y-6">
+              <h1 className="font-serif text-4xl font-medium">Product Management</h1>
 
-          <AdminProductForm
-            categories={categories || []}
-            editingProduct={editingProduct}
-            onSuccess={handleProductSaved}
-            onCancelEdit={() => setEditingProduct(null)}
-            onError={(msg) => {
-              setActionMsg('');
-              setActionErr(msg);
-            }}
-          />
+              <AdminProductForm
+                categories={categories || []}
+                editingProduct={editingProduct}
+                onSuccess={handleProductSaved}
+                onCancelEdit={() => setEditingProduct(null)}
+                onError={(msg) => {
+                  setActionMsg('');
+                  setActionErr(msg);
+                }}
+              />
 
-          <AdminProductsManager
-            categories={categories || []}
-            editingProductId={editingProduct?.id || null}
-            refreshTick={productsRefreshTick}
-            onEditProduct={handleStartEditProduct}
-            onDeleteProduct={handleDeleteProduct}
-          />
-        </div>
+              <AdminProductsManager
+                categories={categories || []}
+                editingProductId={editingProduct?.id || null}
+                refreshTick={productsRefreshTick}
+                onEditProduct={handleStartEditProduct}
+                onDeleteProduct={handleDeleteProduct}
+              />
+            </div>
+          </Suspense>
+        </ChunkErrorBoundary>
       )}
 
       {/* CATEGORIES CRUD */}
       {tab === 'categories' && (
-        <AdminCategoriesManager
-          categories={categories || []}
-          loading={catLoading}
-          error={catErr}
-          onRetry={refetchCats}
-          newCat={newCat}
-          onChangeNewCat={setNewCat}
-          onCreateCategory={handleCreateCategory}
-          onDeleteCategory={handleDeleteCategory}
-        />
+        <ChunkErrorBoundary>
+          <Suspense fallback={<LoadingSpinner label="Loading categories workspace..." />}>
+            <AdminCategoriesManager
+              categories={categories || []}
+              loading={catLoading}
+              error={catErr}
+              onRetry={refetchCats}
+              newCat={newCat}
+              onChangeNewCat={setNewCat}
+              onCreateCategory={handleCreateCategory}
+              onDeleteCategory={handleDeleteCategory}
+            />
+          </Suspense>
+        </ChunkErrorBoundary>
       )}
 
       {/* HOMEPAGE DISPLAY PANEL */}
-      {tab === 'display-panel' && <AdminDisplayPanelManager />}
+      {tab === 'display-panel' && (
+        <ChunkErrorBoundary>
+          <Suspense fallback={<LoadingSpinner label="Loading display panel..." />}>
+            <AdminDisplayPanelManager />
+          </Suspense>
+        </ChunkErrorBoundary>
+      )}
 
       {/* ORDERS MANAGEMENT */}
-      {tab === 'orders' && <AdminOrdersManager onOrderUpdated={refreshOverviewIfActive} />}
+      {tab === 'orders' && (
+        <ChunkErrorBoundary>
+          <Suspense fallback={<LoadingSpinner label="Loading orders workspace..." />}>
+            <AdminOrdersManager onOrderUpdated={refreshOverviewIfActive} />
+          </Suspense>
+        </ChunkErrorBoundary>
+      )}
 
       {/* INVENTORY MANAGEMENT */}
       {tab === 'inventory' && (
-        <AdminInventoryManager
-          categories={categories}
-          onInventoryUpdated={refreshOverviewIfActive}
-        />
+        <ChunkErrorBoundary>
+          <Suspense fallback={<LoadingSpinner label="Loading inventory workspace..." />}>
+            <AdminInventoryManager
+              categories={categories}
+              onInventoryUpdated={refreshOverviewIfActive}
+            />
+          </Suspense>
+        </ChunkErrorBoundary>
       )}
 
       {/* CUSTOMERS MANAGEMENT */}
-      {tab === 'customers' && <AdminCustomersManager onCustomerUpdated={refreshOverviewIfActive} />}
+      {tab === 'customers' && (
+        <ChunkErrorBoundary>
+          <Suspense fallback={<LoadingSpinner label="Loading customers workspace..." />}>
+            <AdminCustomersManager onCustomerUpdated={refreshOverviewIfActive} />
+          </Suspense>
+        </ChunkErrorBoundary>
+      )}
     </div>
   );
 }

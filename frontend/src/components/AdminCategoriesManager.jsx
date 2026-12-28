@@ -14,6 +14,7 @@ import {
 import { adminService } from '../services/adminService';
 import { categoryService } from '../services/categoryService';
 import { formatINR } from '../services/api';
+import { optimizeCloudinaryUrl } from '../utils/cloudinaryImage';
 import { LoadingSpinner } from './LoadingSpinner';
 import { ErrorMessage } from './ErrorMessage';
 
@@ -108,9 +109,15 @@ function ProductThumbnail({ thumbnailUrl, altText }) {
   if (thumbnailUrl) {
     return (
       <img
-        src={thumbnailUrl}
+        src={optimizeCloudinaryUrl(thumbnailUrl, {
+          width: 160,
+          height: 160,
+          crop: 'fill',
+          gravity: 'auto',
+        })}
         alt={altText}
         loading="lazy"
+        decoding="async"
         className="w-11 h-11 object-cover bg-ivory border border-sand shrink-0"
       />
     );

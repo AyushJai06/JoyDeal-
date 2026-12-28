@@ -13,11 +13,11 @@ import {
 } from 'lucide-react';
 import { useAuth } from '../context/AuthContext';
 import { useCart } from '../context/CartContext';
+import { useCategories } from '../context/CategoryContext';
 import { useWishlist } from '../context/WishlistContext';
-import { useFetch } from '../hooks/useFetch';
-import { categoryService } from '../services/categoryService';
 import { MobileNav } from './MobileNav';
 import { SearchBar } from './SearchBar';
+import { optimizeCloudinaryUrl } from '../utils/cloudinaryImage';
 
 const STATIC_NAV_LINKS = [
   { label: 'Shop All', to: '/shop' },
@@ -43,7 +43,7 @@ export function Navbar() {
   const [megaOpen, setMegaOpen] = useState(false);
   const megaContainerRef = useRef(null);
 
-  const { data: categories } = useFetch(() => categoryService.getAll(), []);
+  const { categories } = useCategories();
   const activeCategories = Array.isArray(categories) ? categories : [];
 
   useEffect(() => {
@@ -271,8 +271,15 @@ export function Navbar() {
                         <div className="w-12 h-14 bg-sand/50 overflow-hidden shrink-0 flex items-center justify-center">
                           {cat.image ? (
                             <img
-                              src={cat.image}
+                              src={optimizeCloudinaryUrl(cat.image, {
+                                width: 160,
+                                height: 200,
+                                crop: 'fill',
+                                gravity: 'auto',
+                              })}
                               alt={cat.name}
+                              loading="lazy"
+                              decoding="async"
                               className="w-full h-full object-cover group-hover:scale-105 transition-transform duration-300"
                             />
                           ) : (

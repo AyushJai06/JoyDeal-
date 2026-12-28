@@ -1,6 +1,18 @@
 import axios from 'axios';
 
-const baseURL = import.meta.env.VITE_API_URL || 'http://localhost:5000/api';
+const rawViteApiUrl =
+  typeof import.meta !== 'undefined' && import.meta.env
+    ? import.meta.env.VITE_API_URL
+    : undefined;
+const isViteProd =
+  typeof import.meta !== 'undefined' && import.meta.env ? Boolean(import.meta.env.PROD) : false;
+
+export function resolveApiBaseUrl(viteApiUrl = rawViteApiUrl, isProd = isViteProd) {
+  const configuredApiUrl = typeof viteApiUrl === 'string' ? viteApiUrl.trim() : '';
+  return configuredApiUrl || (isProd ? '/api' : 'http://localhost:5000/api');
+}
+
+const baseURL = resolveApiBaseUrl();
 
 const api = axios.create({
   baseURL,

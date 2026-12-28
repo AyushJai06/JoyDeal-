@@ -16,6 +16,7 @@ import { useCart } from '../context/CartContext';
 import { productService } from '../services/productService';
 import { cartService } from '../services/cartService';
 import { formatINR } from '../services/api';
+import { buildCloudinarySrcSet, optimizeCloudinaryUrl } from '../utils/cloudinaryImage';
 import { LoadingSpinner } from '../components/LoadingSpinner';
 import { ErrorMessage } from '../components/ErrorMessage';
 
@@ -212,8 +213,16 @@ export function ProductDetailsPage() {
           <div className="aspect-[4/5] bg-sand/35 overflow-hidden">
             {images[selectedImage]?.imageUrl ? (
               <img
-                src={images[selectedImage].imageUrl}
+                src={optimizeCloudinaryUrl(images[selectedImage].imageUrl, {
+                  width: 1200,
+                  crop: 'limit',
+                })}
+                srcSet={buildCloudinarySrcSet(images[selectedImage].imageUrl, [600, 900, 1200], {
+                  crop: 'limit',
+                })}
+                sizes="(min-width: 1024px) 50vw, 100vw"
                 alt={images[selectedImage].altText || product.name}
+                decoding="async"
                 className="w-full h-full object-cover"
               />
             ) : (
@@ -236,8 +245,15 @@ export function ProductDetailsPage() {
                   }`}
                 >
                   <img
-                    src={img.imageUrl}
+                    src={optimizeCloudinaryUrl(img.imageUrl, {
+                      width: 200,
+                      height: 240,
+                      crop: 'fill',
+                      gravity: 'auto',
+                    })}
                     alt={img.altText || `${product.name} thumbnail ${idx + 1}`}
+                    loading="lazy"
+                    decoding="async"
                     className="w-full h-full object-cover"
                   />
                 </button>

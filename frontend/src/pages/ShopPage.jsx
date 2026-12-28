@@ -1,6 +1,6 @@
 import { useSearchParams } from 'react-router-dom';
 import { useFetch } from '../hooks/useFetch';
-import { categoryService } from '../services/categoryService';
+import { useCategories } from '../context/CategoryContext';
 import { productService } from '../services/productService';
 import { ProductGrid } from '../components/ProductGrid';
 import { SearchBar } from '../components/SearchBar';
@@ -13,7 +13,7 @@ export function ShopPage() {
   const search = searchParams.get('search') || '';
   const sort = searchParams.get('sort') || 'newest';
 
-  const { data: categories } = useFetch(() => categoryService.getAll(), []);
+  const { categories } = useCategories();
   const { data, loading, error, refetch } = useFetch(
     () => productService.getAll({ category, search, sort, limit: 24 }),
     [category, search, sort]

@@ -30,7 +30,7 @@ const CART_INCLUDE = {
           discountPrice: true,
           stock: true,
           isActive: true,
-          category: { select: { id: true, name: true, slug: true } },
+          category: { select: { id: true, name: true, slug: true, isActive: true } },
           images: {
             orderBy: [{ isPrimary: 'desc' }, { sortOrder: 'asc' }],
             take: 1,
@@ -110,7 +110,10 @@ function formatCartResponse(cart, { paymentMethod = 'COD' } = {}) {
       ? Math.max(0, Number(variant.stock || 0) - otherVariantQty)
       : productCapacityForLine;
     const maxLineQuantity =
-      product && product.isActive && (!item.variantId || (variant && variant.productId === product.id))
+      product &&
+      product.isActive &&
+      product.category?.isActive !== false &&
+      (!item.variantId || (variant && variant.productId === product.id))
         ? Math.min(productCapacityForLine, variantCapacityForLine)
         : 0;
 
@@ -119,6 +122,9 @@ function formatCartResponse(cart, { paymentMethod = 'COD' } = {}) {
     if (!product || !product.isActive) {
       isAvailable = false;
       stockIssue = 'This product is currently unavailable.';
+    } else if (product.category?.isActive === false) {
+      isAvailable = false;
+      stockIssue = 'This product category is currently unavailable.';
     } else if (item.variantId && (!variant || variant.productId !== product.id)) {
       isAvailable = false;
       stockIssue = 'Selected variant is no longer available.';
@@ -252,21 +258,27 @@ async function getOrCreateCartSummary(tx, userId) {
 }
 
 async function getCart(userId, options = {}) {
-  const cart = await getOrCreateCart(prisma, userId);
+  const db = options?.db || prisma;
+  const cart = await getOrCreateCart(db, userId);
   return formatCartResponse(cart, options);
 }
 
-async function addCartItem(userId, data) {
+async function addCartItem(userId, data, options = {}) {
+  const db = options?.db || prisma;
+  const verifyCloudinaryAsset = options?.assertAssetExists || assertCloudinaryAssetExists;
   const quantity = Number(data.quantity ?? 1);
   const requestedVariantId = data.variantId ? String(data.variantId).trim() : null;
   const hasCustomization = Boolean(data.customization);
   const customFields = hasCustomization ? sanitizeCustomizationInput(data.customization) : null;
 
-  const product = await prisma.product.findUnique({
+  const product = await db.product.findUnique({
     where: { id: String(data.productId).trim() },
-    include: { variants: true },
+    include: {
+      variants: true,
+      category: { select: { id: true, name: true, isActive: true } },
+    },
   });
-  if (!product || !product.isActive) {
+  if (!product || !product.isActive || product.category?.isActive === false) {
     throw new ApiError(404, 'Product is unavailable or does not exist.');
   }
 
@@ -283,11 +295,11 @@ async function addCartItem(userId, data) {
     throw new ApiError(400, 'This product does not use variants.');
   }
 
-  await prisma.$transaction(async (tx) => {
+  await db.$transaction(async (tx) => {
       await getOrCreateCartSummary(tx, userId);
       await tx.$queryRaw`SELECT "id" FROM "Cart" WHERE "userId" = ${userId} FOR UPDATE`;
       await lockCloudinaryAssetReferences(tx, customFields?.publicId ? [customFields.publicId] : []);
-      if (customFields?.publicId) await assertCloudinaryAssetExists(customFields.publicId);
+      if (customFields?.publicId) await verifyCloudinaryAsset(customFields.publicId);
       const cart = await getOrCreateCartSummary(tx, userId);
 
       const existingProductQty = cart.items
@@ -368,15 +380,20 @@ async function addCartItem(userId, data) {
     { maxWait: 10000, timeout: 25000 }
   );
 
-  return getCart(userId);
+  return getCart(userId, { db });
 }
 
-async function updateCartItem(userId, itemId, data) {
-  const existingItem = await prisma.cartItem.findFirst({
+async function updateCartItem(userId, itemId, data, options = {}) {
+  const db = options?.db || prisma;
+  const existingItem = await db.cartItem.findFirst({
     where: { id: itemId, cart: { userId } },
     include: {
       cart: { include: { items: true } },
-      product: true,
+      product: {
+        include: {
+          category: { select: { id: true, name: true, isActive: true } },
+        },
+      },
       variant: true,
       customization: true,
     },
@@ -386,7 +403,11 @@ async function updateCartItem(userId, itemId, data) {
     throw new ApiError(404, 'Cart item not found.');
   }
 
-  if (!existingItem.product || !existingItem.product.isActive) {
+  if (
+    !existingItem.product ||
+    !existingItem.product.isActive ||
+    existingItem.product.category?.isActive === false
+  ) {
     throw new ApiError(400, 'This product is no longer available.');
   }
 
@@ -419,7 +440,7 @@ async function updateCartItem(userId, itemId, data) {
     }
   }
 
-  await prisma.$transaction(async (tx) => {
+  await db.$transaction(async (tx) => {
     if (data.quantity !== undefined) {
       await tx.cartItem.update({
         where: { id: itemId },
@@ -449,7 +470,7 @@ async function updateCartItem(userId, itemId, data) {
     }
   });
 
-  return getCart(userId);
+  return getCart(userId, { db });
 }
 
 /**
